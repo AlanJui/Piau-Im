@@ -1,0 +1,111 @@
+《燕歌行》魏晉:曹丕
+
+秋風蕭瑟天氣涼，草木搖落露爲霜，羣燕辭歸鵠南翔。
+Tshiu hong siau sik thian khì lîong, tshó bo̍k îau lo̍k lōo ūi song, kûn ìan sû kui go̍k lâm sîong.
+
+
+念君客遊思斷腸，慊慊思歸戀故鄉，君何淹留寄他方？
+Līam kun khik îu su tuàn tîong, khíam khíam su kui luān kòo hiong, kun hô iam lîu kì thann hong?
+
+賤妾煢煢守空房，憂來思君不敢忘，不覺淚下沾衣裳。
+Tsīan tshiap kîng kîng síu khong pông, iu lâi su kun put kám bōng, put kak lūi hà thiam i sîong.
+
+援琴鳴弦發清商，短歌微吟不能長。
+Uān khîm bîng hîan huat tshing siong, té ko bî gîm put lîng tîong.
+
+明月皎皎照我牀，星漢西流夜未央。
+Bîn gu̍at kíau kíau tsìau ngóo tshông, sing hàn se lîu īa bī iong.
+
+牽牛織女遙相望，爾獨何辜限河梁。
+Khian n̂giu tsit lú îau siong bōng, ńi to̍k hô koo hān hô lîong.
+
+---
+
+## Lyrics 欄
+
+```
+[Intro]
+
+[Verse 1]
+Tshiu hong siau sik thian khì liông,
+tshó bo̍k iâu lo̍k lōo uī song,
+kûn iàn sû kui go̍k lâm siông.
+
+[Verse 2]
+Liām kun khik iû su tuàn tiông,
+khiám khiám su kui luān kòo hiong,
+kun hô iam liû kì thann hong?
+
+[Verse 3]
+Tsiān tshiap kîng kîng siú khong pông,
+iu lâi su kun put kám bōng,
+put kak luī hà thiam i siông.
+
+[Bridge]
+Uān khîm bîng hiân huat tshing siong,
+té ko bî gîm put lîng tiông.
+
+[Chorus]
+Bîn gua̍t kiáu kiáu tsiàu ngóo tshông,
+sing hàn se liû iā bī iong.
+Khian ngiû tsit lú iâu siong bōng,
+ní to̍k hô koo hān hô liông.
+
+[Outro]
+hô liông...
+```
+
+## Style
+
+Taiwanese Hokkien only, no Mandarin, classical literary Hokkien vocals, Guofeng ballad, ancient Chinese style, emotional, 72 BPM, 4/4, E minor pentatonic, guzheng tremolo, lush string orchestra, slow Chinese war drums, modern ballad drums, cinematic build, dynamic rise and fall, soaring chorus
+---
+
+## 使用【台語注音二式】標音
+
+### 歌詞
+
+```
+[Language: Taiwanese Hokkien]
+
+[Intro]
+[Guzheng and acoustic guitar solo, serene autumn night atmosphere]
+
+[Verse 1]
+[Gentle male vocal, storytelling]
+Duan3 hong5 ze3 u2, jing7 chiu1 kong1, san1 liam2 shiu1 bbi5 shin1 liook8.
+Gui3 ing2 hu5 soo1, sui5 bian5 dor7, gim1 shiek8 ching1 hui1 but4 jiook4?
+
+[Pre-Chorus]
+[Soft piano and strings building up]
+Bban7 li2 ching1 tian1, hing5 ggor5 hor5 cu3, ga3 cu2 it4 lun5 ggiook8.
+Han5 gong1 ling5 luan7, ui5 sui5 pian1 jiau3 ling5 liook8?
+
+[Chorus]
+[Emotional, full arrangement with strings and light percussion]
+Lian5 shiau3 jiong5 ngoo2 dui1 iu5, bbuan2 liong5 iu1 ging3, jjiau2 diong1 uan5 shim1 bbok8.
+Giong7 dor2 gim1 hor5, ga1 bban7 li2, lan5 diek4 zun1 jian5 shiong1 jiook4.
+
+[Interlude]
+[Expressive dizi flute solo, wind blowing through bamboo]
+
+[Bridge]
+[Deep, resonant male vocal]
+Lor2 zu2 ping5 shing1, gang1 lam5 gang1 bok4, zue3 ai3 lim5 hong1 diek8.
+
+[Outro]
+[Dizi flute and guzheng fading out]
+Sun1 long5 bbi5 chior3, ze7 lai5 shing1 pun3 song1 diook4.
+```
+
+### 曲風
+
+《人間煙火》程響：
+
+- **速度和調性：** 速度約 62 BPM，4/4 拍，調性大概是 C 小調。
+- **人聲：** 女聲，大多唱在 C4 到降 B4 之間。
+- **編排：** 前奏很輕。主歌時鼓和貝斯幾乎退出，只剩人聲和伴奏；到副歌才全部進來，把情緒推高。橋段鼓又退出，最後一次副歌再推起來，然後收尾。
+- **配器：** 確定有電貝斯，伴奏是撥弦或琴鍵類的樂器。
+
+```
+Taiwanese Hokkien only, no Mandarin, warm emotional female vocals, classical literary Hokkien, pop ballad, 62 BPM, 4/4, C minor, gentle plucked strings and soft keys, electric bass, modern ballad drums, stripped verse, soaring chorus, bamboo dizi accents, serene, open-hearted, unbothered by fortuneTaiwanese Hokkien only, no Mandarin, warm emotional female vocals, classical literary Hokkien, pop ballad, 62 BPM, 4/4, C minor, gentle plucked strings and soft keys, electric bass, modern ballad drums, stripped verse, soaring chorus, bamboo dizi accents, serene, open-hearted, unbothered by fortune
+```

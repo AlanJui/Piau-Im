@@ -1,4 +1,4 @@
-"""b000_抄寫到SRT漢字注音工作表.py v0.1.4
+"""b000_抄寫到SRT漢字注音工作表.py v0.1.5
 
 自【漢字注音】工作表讀取各漢字單元的【漢字列】與【台語音標列】，
 依活頁簿名稱【SRT漢字標音】將台語音標轉成【漢字標音】，
@@ -18,7 +18,13 @@
  - 句首（及 . ! ? 之後）首字母大寫，並保留聲調符號。
  - 標點轉半形後緊接前一音節（至少 , . ? !）。
 
+Console 輸出：
+ - 預設：漢字列與羅馬字列交替輸出。
+ - --han_ji：只輸出漢字列。
+ - --lo_ma：只輸出羅馬字（漢字標音）列。
+
 更新紀錄：
+ - v0.1.5 2026-11-30: Console 改為漢字／羅馬字交替輸出；新增 --han_ji、--lo_ma。
  - v0.1.4 2026-10-29: 【SRT漢字注音】改由【SRT漢字注音【模版】】複製製作，結束前將索引標籤顏色設為梅紅色（#A02B93）。
  - v0.1.3 2026-10-21: 實際列數超過模板 $4:$10 時，自 A4:T4 抄儲存格格式到後續列，並補上 T 欄公式。
  - v0.1.2 2026-10-19: R 欄改依名稱【SRT漢字標音】轉換台語音標，不再沿用【標音方法】（env!C15）所填的漢字標音列。
@@ -381,22 +387,18 @@ def build_sentences(source_cells: list[dict], converter: HanJiPiauImConverter) -
         cell = source_cells[index]
         han_ji = cell["han_ji"]
         formula = cell["han_formula"]
-        addr = f"{xw.utils.col_name(cell['col'])}{cell['han_ji_row']}"
 
         if is_end_mark(han_ji):
-            print(f"{addr} [漢字列] = 【文章終止 φ】")
             flush()
             break
 
         if is_period_plus_newline(han_ji):
             append_pair(PERIOD_MARK, cell["tai_gi_im_piau"])
-            print(f"{addr} [漢字列] = 【句號＋換行】")
             flush()
             index += 1
             continue
 
         if is_newline(han_ji, formula):
-            print(f"{addr} [漢字列] = 【換行】")
             flush()
             index += 1
             continue
@@ -410,8 +412,6 @@ def build_sentences(source_cells: list[dict], converter: HanJiPiauImConverter) -
         if is_period(han_ji):
             next_cell = source_cells[index + 1] if index + 1 < total else None
             if next_cell and is_newline(next_cell["han_ji"], next_cell["han_formula"]):
-                next_addr = f"{xw.utils.col_name(next_cell['col'])}{next_cell['han_ji_row']}"
-                print(f"{addr}+{next_addr} [漢字列] = 【。】＋【換行】")
                 flush()
                 index += 2
                 continue
@@ -523,10 +523,28 @@ def set_sheet_tab_color(sheet, rgb: tuple[int, int, int]):
     sheet.api.Tab.Color = xw.utils.rgb_to_int(rgb)
 
 
+def resolve_console_mode(args) -> str:
+    """決定 Console 輸出模式：both / han_ji / lo_ma。"""
+    if getattr(args, "han_ji", False):
+        return "han_ji"
+    if getattr(args, "lo_ma", False):
+        return "lo_ma"
+    return "both"
+
+
+def print_sentences(sentences: list[tuple[str, str]], mode: str = "both"):
+    """依模式輸出句子：預設漢字與羅馬字交替；可只輸出其一。"""
+    for han_text, piau_text in sentences:
+        if mode in ("both", "han_ji"):
+            print(han_text)
+        if mode in ("both", "lo_ma"):
+            print(piau_text)
+
+
 # =========================================================================
 # 本程式主要處理作業程序
 # =========================================================================
-def process(wb, _args) -> int:
+def process(wb, args) -> int:
     """自【漢字注音】抄寫漢字與標音至【SRT漢字注音】Q／R 欄。"""
     logging_process_step("<=========== 作業開始！==========>")
 
@@ -541,12 +559,14 @@ def process(wb, _args) -> int:
         han_ji_khoo = _named_text(wb, "漢字庫", "河洛話") or "河洛話"
         piau_im_huat = get_piau_im_huat(wb)
         converter = HanJiPiauImConverter(PiauIm(han_ji_khoo=han_ji_khoo), piau_im_huat)
+        console_mode = resolve_console_mode(args)
 
         logging_process_step(f"活頁簿：{wb.fullname}")
         logging_process_step(f"來源工作表：{source_sheet.name}")
         logging_process_step(f"目標工作表：{target_sheet.name}")
         logging_process_step(f"漢字標音方法：{piau_im_huat}（名稱【{PIAU_IM_HUAT_NAME}】）")
         logging_process_step(f"掃描範圍：漢字列 {start_col}–{end_col} 欄，共 {total_lines} 行")
+        logging_process_step(f"Console 輸出：{console_mode}")
 
         source_sheet.activate()
         source_cells = collect_source_cells(source_sheet, total_lines, start_col, end_col)
@@ -555,10 +575,7 @@ def process(wb, _args) -> int:
         target_sheet.activate()
 
         print("=" * 80)
-        for offset, (han_text, piau_text) in enumerate(sentences):
-            row = OUTPUT_START_ROW + offset
-            print(f"Q{row}：{han_text}")
-            print(f"R{row}：{piau_text}")
+        print_sentences(sentences, mode=console_mode)
         print("=" * 80)
         logging_process_step(f"已抄寫 {written} 列至【{TARGET_SHEET_NAME}】Q／R 欄。")
         set_sheet_tab_color(target_sheet, TAB_COLOR_PLUM)
@@ -626,7 +643,11 @@ if __name__ == "__main__":
         epilog="""
 使用範例：
   python b000_抄寫到SRT漢字注音工作表.py
-      # 預設：處理 Excel 作用中活頁簿（請先開啟檔案）
+      # 預設：Console 交替輸出漢字列與羅馬字列
+  python b000_抄寫到SRT漢字注音工作表.py --han_ji
+      # Console 只輸出漢字列
+  python b000_抄寫到SRT漢字注音工作表.py --lo_ma
+      # Console 只輸出羅馬字（漢字標音）列
   python b000_抄寫到SRT漢字注音工作表.py --file 【字幕】帛書版道德經。第十一章.xlsx
       # 僅檔名時，預設於 output9 目錄尋找
 """,
@@ -636,6 +657,17 @@ if __name__ == "__main__":
         dest="file",
         default=None,
         help=f"活頁簿檔名或路徑；僅檔名時預設於 {DEFAULT_OUTPUT_DIR} 尋找。未指定則使用作用中活頁簿",
+    )
+    console_group = parser.add_mutually_exclusive_group()
+    console_group.add_argument(
+        "--han_ji",
+        action="store_true",
+        help="Console 只輸出漢字列",
+    )
+    console_group.add_argument(
+        "--lo_ma",
+        action="store_true",
+        help="Console 只輸出羅馬字（漢字標音）列",
     )
     args = parser.parse_args()
 

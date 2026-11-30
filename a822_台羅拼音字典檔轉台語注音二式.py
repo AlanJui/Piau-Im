@@ -37,9 +37,9 @@ RIME_DIR = Path(r"C:/Users/AlanJui/work/rime-tlpa")
 
 # 需轉換的字典檔清單（規格文件所列）
 SOURCE_DICT_FILES = [
-    "ji_khoo_su_lui.dict.yaml",  # 閩南話辭彙
-    "ji_khoo_ban_lam.dict.yaml",  # 泉漳厦閩南字/辭
-    "ji_khoo_ziann_ji.dict.yaml",  # 閩南話漢語正字
+    "ji_khoo_tl_su_lui.dict.yaml",  # 閩南話辭彙
+    "ji_khoo_tl_BanLam_TanJi.dict.yaml",   # 泉漳厦閩南字/辭
+    "ji_khoo_tl_ziann_ji.dict.yaml",  # 閩南話漢語正字
 ]
 
 

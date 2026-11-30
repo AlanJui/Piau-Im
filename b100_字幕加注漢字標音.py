@@ -1,10 +1,12 @@
-"""b100_字幕加注漢字標音.py v0.1.1
+"""b100_字幕加注漢字標音.py v0.1.3
 
-自【01_漢字標音】工作表【Q欄】第 4 列起，讀取儲存格內漢字，
+自字幕注音工作表（預設優先【SRT漢字注音】）【Q欄】第 4 列起，讀取儲存格內漢字，
 依活頁簿層級名稱【漢字標音】（env!C8）指定之標音方法轉換，
 將【漢字標音】（不含漢字，作法同【海海人生】工作表 H 欄）寫入對映【R欄】。
 
 更新紀錄：
+ - v0.1.3 2026-11-29: 新增 --tiau_ho，輸出輸入式台羅拼音（數字調號；1、4 調可略）。
+ - v0.1.2 2026-11-29: 支援自動偵測字幕工作表（優先 SRT漢字注音），避免找不到【漢字標音】而中止。
  - v0.1.1 2026-09-12: R 欄改為只填漢字標音；--file 預設於 output9 尋找；預設使用作用中活頁簿。
  - v0.1.0 2026-09-12: 初版。參考 a200 之程式骨架，改為處理字幕工作表 Q/R 欄。
 """
@@ -28,7 +30,7 @@ from mod_logging import (
     logging_process_step,
     logging_warning,
 )
-from mod_標音 import PiauIm, ca_ji_tng_piau_im, is_han_ji
+from mod_標音 import PiauIm, ca_ji_tng_piau_im, is_han_ji, tng_tiau_ho
 
 # =========================================================================
 # 常數定義
@@ -40,12 +42,31 @@ EXIT_CODE_SAVE_FAILURE = 3
 EXIT_CODE_PROCESS_FAILURE = 10
 EXIT_CODE_UNKNOWN_ERROR = 99
 
-SHEET_NAME = "01_漢字標音"
+SHEET_NAME = "SRT漢字注音"
+SHEET_NAME_CANDIDATES = (
+    "SRT漢字注音",
+    "漢字標音",
+    "漢字注音",
+)
 HAN_BUN_COL = 17  # Q 欄：漢文
 PIAU_IM_COL = 18  # R 欄：漢字標音
 START_ROW = 4
 PIAU_IM_HUAT_NAME = "漢字標音"
 PIAU_IM_HUAT_FALLBACK = ("env", "C8")
+VALID_PIAU_IM_HUAT = {
+    "十五音",
+    "方音符號",
+    "注音二式",
+    "台語注音二式",
+    "雅俗通",
+    "白話字",
+    "台羅拼音",
+    "閩拼調號",
+    "閩拼調符",
+    "閩拼注音",
+    "台語音標",
+}
+DEFAULT_PIAU_IM_HUAT = "台羅拼音"
 DEFAULT_OUTPUT_DIR = "output9"
 
 # 標點轉半形，緊接前一個標音（參考 a520／【海海人生】H 欄）
@@ -89,7 +110,12 @@ def get_piau_im_huat(wb) -> str:
     """自活頁簿名稱【漢字標音】讀取標音方法，必要時改讀 env!C8。"""
     value = _named_value(wb, PIAU_IM_HUAT_NAME)
     if value:
-        return value
+        if value in VALID_PIAU_IM_HUAT:
+            return value
+        logging_warning(
+            f"活頁簿名稱【{PIAU_IM_HUAT_NAME}】值為【{value}】非合法標音方法，改用預設【{DEFAULT_PIAU_IM_HUAT}】。"
+        )
+        return DEFAULT_PIAU_IM_HUAT
 
     sheet_name, cell_addr = PIAU_IM_HUAT_FALLBACK
     try:
@@ -97,9 +123,16 @@ def get_piau_im_huat(wb) -> str:
     except Exception:
         fallback = None
     if fallback:
-        return str(fallback).strip()
+        fallback_value = str(fallback).strip()
+        if fallback_value in VALID_PIAU_IM_HUAT:
+            return fallback_value
+        logging_warning(
+            f"env!{cell_addr} 值為【{fallback_value}】非合法標音方法，改用預設【{DEFAULT_PIAU_IM_HUAT}】。"
+        )
+        return DEFAULT_PIAU_IM_HUAT
 
-    raise ValueError("無法自活頁簿名稱【漢字標音】或 env!C8 讀取漢字標音方法。")
+    logging_warning(f"無法自活頁簿名稱【漢字標音】或 env!C8 讀取漢字標音方法，改用預設【{DEFAULT_PIAU_IM_HUAT}】。")
+    return DEFAULT_PIAU_IM_HUAT
 
 
 def get_han_ji_khoo_and_db(wb) -> tuple[str, str]:
@@ -177,14 +210,19 @@ class HanJiPiauImLookup:
 class PiauImLineBuilder:
     """組建標音行：音節空白分隔、標點緊接、句首大寫（同【海海人生】H 欄）。"""
 
-    def __init__(self):
+    def __init__(self, use_tiau_ho: bool = False):
         self.tokens: list[str] = []
+        self.use_tiau_ho = use_tiau_ho
+        # 行首音節首字大寫；輸入式其餘維持小寫
         self.capitalize_next = True
 
     def add_piau_im(self, piau_im: str):
         piau_im = str(piau_im).strip()
         if not piau_im:
             return
+        if self.use_tiau_ho:
+            # 標準式調符 → 輸入式調號；1、4 調略去
+            piau_im = tng_tiau_ho(piau_im, kan_hua=True).lower()
         if self.capitalize_next:
             piau_im = piau_im[0].upper() + piau_im[1:]
             self.capitalize_next = False
@@ -200,19 +238,20 @@ class PiauImLineBuilder:
             self.tokens[-1] += punct
         else:
             self.tokens.append(punct)
-        if punct in SENTENCE_END_PUNCTUATIONS:
+        # 輸入式僅行首大寫；標準式遇句末標點後亦大寫
+        if (not self.use_tiau_ho) and punct in SENTENCE_END_PUNCTUATIONS:
             self.capitalize_next = True
 
     def build(self) -> str:
         return " ".join(self.tokens)
 
 
-def build_piau_im_line(text: str, lookup: HanJiPiauImLookup) -> str:
+def build_piau_im_line(text: str, lookup: HanJiPiauImLookup, use_tiau_ho: bool = False) -> str:
     """將文句轉成僅含漢字標音的一行（不附漢字）。"""
     if text is None:
         return ""
 
-    builder = PiauImLineBuilder()
+    builder = PiauImLineBuilder(use_tiau_ho=use_tiau_ho)
     for ch in str(text):
         if is_han_ji(ch):
             piau_im = lookup.lookup(ch)
@@ -246,25 +285,41 @@ def get_workbook(file_arg: str | None, project_root: Path):
     return None
 
 
-def process(wb, _args) -> int:
+def resolve_target_sheet_name(wb) -> str:
+    """決定要處理的工作表：先用預設名，找不到再嘗試候選名。"""
+    sheet_names = [s.name for s in wb.sheets]
+    if SHEET_NAME in sheet_names:
+        return SHEET_NAME
+
+    for candidate in SHEET_NAME_CANDIDATES:
+        if candidate in sheet_names:
+            logging_warning(f"找不到預設工作表【{SHEET_NAME}】，改用【{candidate}】。")
+            return candidate
+
+    raise ValueError(
+        f"活頁簿找不到可用之字幕工作表，已嘗試：{list(SHEET_NAME_CANDIDATES)}；現有工作表：{sheet_names}"
+    )
+
+
+def process(wb, args) -> int:
     """讀取 Q 欄漢文，將漢字標音寫入 R 欄。"""
     logging_process_step("<=========== 作業開始！==========>")
 
-    sheet_name = SHEET_NAME
+    sheet_name = resolve_target_sheet_name(wb)
+    use_tiau_ho = bool(getattr(args, "tiau_ho", False))
     try:
-        sheet_names = [s.name for s in wb.sheets]
-        if sheet_name not in sheet_names:
-            raise ValueError(f"活頁簿找不到工作表【{sheet_name}】，現有工作表：{sheet_names}")
-
         han_ji_khoo_name, db_name = get_han_ji_khoo_and_db(wb)
-        piau_im_huat = get_piau_im_huat(wb)
+        # 輸入式台羅以標準式台羅為基底，再轉數字調號
+        piau_im_huat = "台羅拼音" if use_tiau_ho else get_piau_im_huat(wb)
         ue_im_lui_piat = _named_value(wb, "語音類型", "文讀音") or "文讀音"
+        output_style = "輸入式台羅拼音（調號）" if use_tiau_ho else "標準式台羅拼音（調符）"
 
         logging_process_step(f"活頁簿：{wb.fullname}")
         logging_process_step(f"工作表：{sheet_name}")
         logging_process_step(f"漢字庫：{han_ji_khoo_name}（{db_name}）")
         logging_process_step(f"語音類型：{ue_im_lui_piat}")
         logging_process_step(f"漢字標音方法：{piau_im_huat}")
+        logging_process_step(f"輸出格式：{output_style}")
 
         ji_tian = HanJiTian(db_name)
         piau_im = PiauIm(han_ji_khoo=han_ji_khoo_name)
@@ -289,15 +344,13 @@ def process(wb, _args) -> int:
                 if han_bun is None or str(han_bun).strip() == "":
                     break
 
-                piau_im_line = build_piau_im_line(str(han_bun), lookup)
+                piau_im_line = build_piau_im_line(str(han_bun), lookup, use_tiau_ho=use_tiau_ho)
                 piau_im_cell = sheet.range((row, PIAU_IM_COL))
                 piau_im_cell.value = piau_im_line
 
-                q_addr = f"{xw.utils.col_name(HAN_BUN_COL)}{row}"
-                r_addr = f"{xw.utils.col_name(PIAU_IM_COL)}{row}"
                 print("-" * 80)
-                print(f"{q_addr}：{han_bun}")
-                print(f"{r_addr}：{piau_im_line}")
+                print(han_bun)
+                print(piau_im_line)
 
                 processed += 1
                 row += 1
@@ -412,12 +465,14 @@ if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser(
-        description="自【01_漢字標音】工作表 Q 欄讀取漢文，將漢字標音寫入 R 欄",
+        description="自字幕注音工作表（優先【SRT漢字注音】）Q 欄讀取漢文，將漢字標音寫入 R 欄",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 使用範例：
   python b100_字幕加注漢字標音.py
-      # 預設：處理 Excel 作用中活頁簿（請先開啟檔案）
+      # 預設：處理 Excel 作用中活頁簿（標準式台羅拼音／調符）
+  python b100_字幕加注漢字標音.py --tiau_ho
+      # 輸出輸入式台羅拼音（數字調號；1、4 調可略）
   python b100_字幕加注漢字標音.py --file 【字幕】帛書版道德經。第十一章.xlsx
       # 僅檔名時，預設於 output9 目錄尋找
   python b100_字幕加注漢字標音.py --test
@@ -433,6 +488,11 @@ if __name__ == "__main__":
         dest="file",
         default=None,
         help=f"活頁簿檔名或路徑；僅檔名時預設於 {DEFAULT_OUTPUT_DIR} 尋找。未指定則使用作用中活頁簿",
+    )
+    parser.add_argument(
+        "--tiau_ho",
+        action="store_true",
+        help="輸出輸入式台羅拼音（數字調號；陰平 1、陰入 4 可略）",
     )
     args = parser.parse_args()
 
