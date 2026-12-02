@@ -1,0 +1,51 @@
+(.venv) PS C:\Users\AlanJui\work\Piau-Im> py .\b000_抄寫到SRT漢字注音工作表.py
+《========== 程式開始執行：b000_抄寫到SRT漢字注音工作表 ==========》
+專案根目錄為: C:\Users\AlanJui\work\Piau-Im
+使用作用中活頁簿：C:\Users\AlanJui\work\Piau-Im\output7\【河洛文讀注音-閩拼調符】《念奴嬌·斷虹霽
+雨》.xlsx
+<=========== 作業開始！==========>
+工作表【SRT漢字注音】已存在，先刪除後自模版重新製作。
+已自【SRT漢字注音【模版】】複製製作【SRT漢字注音】。
+活頁簿：C:\Users\AlanJui\work\Piau-Im\output7\【河洛文讀注音-閩拼調符】《念奴嬌·斷虹霽雨》.xlsx
+來源工作表：漢字注音
+目標工作表：SRT漢字注音
+漢字標音方法：注音二式（名稱【SRT漢字標音】）
+掃描範圍：漢字列 4–18 欄，共 17 行
+F9 [漢字列] = 【換行】
+D17+E17 [漢字列] = 【。】＋【換行】
+E25 [漢字列] = 【換行】
+D33+E33 [漢字列] = 【。】＋【換行】
+P37 [漢字列] = 【換行】
+F45+G45 [漢字列] = 【。】＋【換行】
+D53+E53 [漢字列] = 【。】＋【換行】
+D61+E61 [漢字列] = 【。】＋【換行】
+O65+P65 [漢字列] = 【。】＋【換行】
+D69 [漢字列] = 【文章終止 φ】
+模板僅備 $4:$10，已將 A4:T4 格式抄到第 11–12 列，並補上 T 欄公式。
+================================================================================
+《念奴嬌。斷虹霽雨》（宋：黃庭堅）
+Liam7 loo5 giau1. Duan3 hong5 ze3 u2 song3: hong5 ding5 gian1
+斷虹霽雨，淨秋空，山染修眉新綠。
+Duan3 hong5 ze3 u2, jing7 chiu1 kong1, san1 liam2 shiu1 bbi5 shin1 liook8.
+桂影扶疏，誰便道，今夕清輝不足？
+Gui3 ing2 hu5 soo1, sui5 bian5 dor7, gim1 shiek8 ching1 hui1 but4 jiook4?
+萬里青天，姮娥何處，駕此一輪玉。
+Bban7 li2 ching1 tian1, hing5 ggor5 hor5 cu3, ga3 cu2 it4 lun5 ggiook8.
+寒光零亂，為誰偏照醽醁？
+Han5 gong1 ling5 luan7, ui5 sui5 pian1 jiau3 ling5 liook8?
+年少從我追遊，晚涼幽徑，繞張園森木。
+Lian5 shiau3 jiong5 ngoo2 dui1 iu5, bbuan2 liong5 iu1 ging3, jjiau2 diong1 uan5 shim1 bbok8.
+共倒金荷，家萬里，難得尊前相屬。
+Giong7 dor2 gim1 hor5, ga1 bban7 li2, lan5 diek4 zun1 jian5 shiong1 jiook4.
+老子平生，江南江北，最愛臨風笛。
+Lor2 zu2 ping5 shing1, gang1 lam5 gang1 bok4, zue3 ai3 lim5 hong1 diek8.
+孫郎微笑，坐來聲噴霜竹。
+Sun1 long5 bbi5 chior3, ze7 lai5 shing1 pun3 song1 diook4.
+================================================================================
+已抄寫 9 列至【SRT漢字注音】Q／R 欄。
+已將【SRT漢字注音】索引標籤顏色設為梅紅色（#A02B93）。
+已儲存檔案：C:\Users\AlanJui\work\Piau-Im\output7\【河洛文讀注音-閩拼調符】《念奴嬌·斷虹霽雨》.xlsx
+
+
+================================================================================
+《========== 程式終止執行：b000_抄寫到SRT漢字注音工作表 ==========》

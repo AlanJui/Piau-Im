@@ -1,10 +1,13 @@
-"""b100_字幕加注漢字標音.py v0.1.3
+"""b100_字幕加注漢字標音.py v0.1.4
 
 自字幕注音工作表（預設優先【SRT漢字注音】）【Q欄】第 4 列起，讀取儲存格內漢字，
 依活頁簿層級名稱【漢字標音】（env!C8）指定之標音方法轉換，
 將【漢字標音】（不含漢字，作法同【海海人生】工作表 H 欄）寫入對映【R欄】。
 
+Console 輸出：每組三行——【漢字】、【漢字標音】、【空白行】。
+
 更新紀錄：
+ - v0.1.4 2026-03-02: Console 每組改為漢字／標音後接空白行。
  - v0.1.3 2026-11-29: 新增 --tiau_ho，輸出輸入式台羅拼音（數字調號；1、4 調可略）。
  - v0.1.2 2026-11-29: 支援自動偵測字幕工作表（優先 SRT漢字注音），避免找不到【漢字標音】而中止。
  - v0.1.1 2026-09-12: R 欄改為只填漢字標音；--file 預設於 output9 尋找；預設使用作用中活頁簿。
@@ -338,6 +341,7 @@ def process(wb, args) -> int:
         try:
             processed = 0
             row = START_ROW
+            print("=" * 80)
             while True:
                 han_bun_cell = sheet.range((row, HAN_BUN_COL))
                 han_bun = han_bun_cell.value
@@ -348,9 +352,9 @@ def process(wb, args) -> int:
                 piau_im_cell = sheet.range((row, PIAU_IM_COL))
                 piau_im_cell.value = piau_im_line
 
-                print("-" * 80)
                 print(han_bun)
                 print(piau_im_line)
+                print()
 
                 processed += 1
                 row += 1

@@ -10,9 +10,10 @@ import re
 import sys
 
 # 聲母轉換對照表（【索引】字串排序，需由長到短）
+# CR001：ㄗ z/ts → tz；ㄘ c/tsh → ts（齒音連 i 另見 CI_IM_TNG_UANN_PIAU）
 SIANN_BU_TNG_UANN_PIAU = {
-    "tsh": "c",
-    "ts": "z",
+    "tsh": "ts",  # ㄘ：tsh → ts
+    "ts": "tz",  # ㄗ：ts → tz
     # 二字母
     "ph": "p",  # ㄆ → p (雙唇音/清音：塞音/送氣)
     "th": "t",  # ㄊ → t (齒齦音/清音：塞音/送氣)
@@ -29,10 +30,10 @@ SIANN_BU_TNG_UANN_PIAU = {
     "n": "n",  # ㄋ → n（齒齦音/濁音：鼻音）
     "l": "l",  # ㄌ → l（齒齦音/濁音：邊音）
     # ------------------------------
-    # 齒齦音
-    "z": "z",  # ㄗ → z (齒齦音/清音：塞音/不送氣)
+    # 齒齦音（舌尖前音）
+    "z": "tz",  # ㄗ → tz (齒齦音/清音：塞擦音/不送氣)
     "j": "zz",  # ㆡ → zz（齒齦音/濁音：塞擦音/不送氣）
-    "c": "c",  # ㄘ → c (齒齦音/清音：塞音/送氣)
+    "c": "ts",  # ㄘ → ts (齒齦音/清音：塞擦音/送氣)
     "s": "s",  # ㄙ → s（齒齦音/清音：擦音）
     # ------------------------------
     # 軟顎音
@@ -45,10 +46,11 @@ SIANN_BU_TNG_UANN_PIAU = {
 
 # 【齒音聲母+i】轉換對照表
 # 【齒音聲母】：TLPA: 舌尖前音/TL: 舌齒音
+# 鍵值為「已轉成 MPS2 聲母」+「韻母首字母 i」
 CI_IM_TNG_UANN_PIAU = {
-    "zzi": "jji",  # ㆢ：ji → jj+i
-    "zi": "ji",  # ㄐ：z+i → j+i
-    "ci": "chi",  # ㄑ：c+i → ch+i
+    "zzi": "jji",  # ㆢ：j+i → jj+i
+    "tzi": "ji",  # ㄐ：z/tz+i → j+i
+    "tsi": "chi",  # ㄑ：c/ts+i → ch+i
     "si": "shi",  # ㄒ：s+i → sh+i
 }
 
@@ -86,8 +88,8 @@ UN_BU_TNG_UANN_PIAU = {
 
 def convert_TLPA_to_MPS2(TLPA_piau_im: str) -> str:
     """
-    將一個【台語音標/TLPA】（如 'tsiann1'）轉成【注音二式/MPS2】（'ziann1'）。
-    保留後面的數字（聲調）。
+    將一個【台語音標/TLPA】（如 'tsan1'/'zan1'）轉成【注音二式/MPS2】（'tzan1'）。
+    齒音連 i 例：'ziam1' → 'jiam1'。保留後面的數字（聲調）。
     """
     # 確認傳入之【台語音標】符合格式=聲母+韻母+聲調=英文字母+數字
     m = re.match(r"^([a-z]+)(\d+)$", TLPA_piau_im)
@@ -116,7 +118,7 @@ def convert_TLPA_to_MPS2(TLPA_piau_im: str) -> str:
     #         rest = rest[:-1] + "or"
 
     # 3. 處理【齒音連i】的特殊狀況：【齒音聲母】+ i（【韻母】首拼音字母）
-    if siann in ("z", "c", "s", "zz") and un.startswith("i"):
+    if siann in ("tz", "ts", "s", "zz") and un.startswith("i"):
         ci_im_lian_i = f"{siann}i"
         if ci_im_lian_i in CI_IM_TNG_UANN_PIAU:
             ci_im_lian_i_tng_uann = CI_IM_TNG_UANN_PIAU[ci_im_lian_i]
@@ -133,6 +135,8 @@ MPS2_TO_TLPA_SIANN = {
     "bb": "b",
     "gg": "g",
     "zz": "j",
+    "tz": "z",
+    "ts": "c",
     "ng": "ng",
     "b": "p",
     "d": "t",
@@ -140,8 +144,6 @@ MPS2_TO_TLPA_SIANN = {
     "p": "ph",
     "t": "th",
     "k": "kh",
-    "c": "c",
-    "z": "z",
     "m": "m",
     "n": "n",
     "l": "l",
@@ -152,8 +154,8 @@ MPS2_TO_TLPA_SIANN = {
 # 齒音連 i：MPS2 → TLPA（還原 CI_IM_TNG_UANN_PIAU）
 MPS2_CI_IM_REV = {
     "jji": "zzi",
-    "ji": "zi",
-    "chi": "ci",
+    "ji": "tzi",
+    "chi": "tsi",
     "shi": "si",
 }
 
@@ -167,7 +169,7 @@ MPS2_TO_TLPA_UN = {
 
 def convert_MPS2_to_TLPA(MPS2_piau_im: str) -> str:
     """
-    將一個【注音二式/MPS2】（如 'ziann1'）轉回【台語音標/TLPA】（'tsiann1' 之前的 TLPA 形：'ziann1'）。
+    將一個【注音二式/MPS2】（如 'tzan1'/'jiam1'）轉回【台語音標/TLPA】（'zan1'/'ziam1'）。
     保留後面的數字（聲調）。
     """
     m = re.match(r"^([a-z]+)(\d+)$", MPS2_piau_im)

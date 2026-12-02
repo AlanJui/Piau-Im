@@ -1063,7 +1063,7 @@ class PiauIm:
     # ================================================================
     def MPS2_piau_im(self, siann_bu: str, un_bu: str, tiau_ho: str | int) -> str:
         """將傳入的「TLPA+音標」之【聲母】、【韻母】、【調號】轉換為【注音二式/MPS2】音標
-        例：siann_bu='zi', un_bu='ann', tiau_ho=1  -> 'ziann1'
+        例：siann_bu='z', un_bu='ann', tiau_ho=1  -> 'tzann1'；齒音連 i：'zi'+'am'+1 -> 'jiam1'
 
         Args:
             siann_bu (str): TLPA+音標的聲母
