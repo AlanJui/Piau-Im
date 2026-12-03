@@ -1,10 +1,28 @@
-"""b200_製作字幕檔.py v0.1.0
+"""b200_製作字幕檔.py v0.2.3
 
-將工作表 I 欄【可匯出SRT】內容輸出成 SRT 文字檔。
-預設輸出路徑：%USERPROFILE%\\_tmp\\_tmp.srt
+自【SRT漢字注音】工作表第 4 列起，依 Q 欄漢字列自動填寫 A:E，再讀取：
+ - A 欄：編號
+ - B 欄：顯示時刻（Show）
+ - C 欄：隱藏時刻（Hide）
+ - Q 欄：漢字
+ - R 欄：漢字標音
+
+組合成標準 SRT 區塊後輸出文字檔。預設輸出路徑：%USERPROFILE%\\_tmp\\_tmp.srt
+
+A:E 自動填寫由 mod_srt_timing.fill_timing_columns 處理（與 b000 共用）。
+
+SRT 區塊格式：
+  {編號}
+  {顯示時刻} --> {隱藏時刻}
+  {漢字}
+  {漢字標音}
 
 更新紀錄：
- - v0.1.0 2026-09-12: 初版。自 I 欄匯出 SRT，預設使用作用中活頁簿。
+ - v0.2.3 2026-03-02: A:E 填寫改呼叫共用模組 mod_srt_timing。
+ - v0.2.2 2026-03-02: 匯出前依 Q 欄自動填寫 A:E（編號／顯示／隱藏／持續／間距）。
+ - v0.2.1 2026-03-02: B／C 時刻缺漏時改為停止並警告（不中止）；A 欄非數字時改用序號。
+ - v0.2.0 2026-03-02: 改自【SRT漢字注音】A／B／C／Q／R 欄組裝 SRT（漢字＋漢字標音）。
+ - v0.1.0 2026-09-12: 初版。自 I 欄【可匯出SRT】匯出，預設使用作用中活頁簿。
 """
 
 # =========================================================================
@@ -21,6 +39,17 @@ from mod_logging import (
     logging_exc_error,
     logging_exception,
     logging_process_step,
+    logging_warning,
+)
+from mod_srt_timing import (
+    HAN_JI_COL,
+    HIDE_COL,
+    INDEX_COL,
+    SHOW_COL,
+    START_ROW,
+    cell_text,
+    fill_timing_columns,
+    format_srt_time,
 )
 
 # =========================================================================
@@ -33,10 +62,8 @@ EXIT_CODE_SAVE_FAILURE = 3
 EXIT_CODE_PROCESS_FAILURE = 10
 EXIT_CODE_UNKNOWN_ERROR = 99
 
-DEFAULT_SHEET_NAME = "02_計算時長"
-SRT_COL = 9  # I 欄
-START_ROW = 2
-HEADER_VALUE = "可匯出SRT"
+DEFAULT_SHEET_NAME = "SRT漢字注音"
+PIAU_IM_COL = 18  # R 欄：漢字標音
 DEFAULT_OUTPUT_DIR = "output9"
 DEFAULT_SRT_PATH = Path.home() / "_tmp" / "_tmp.srt"
 
@@ -115,41 +142,52 @@ def get_workbook(file_arg: str | None, project_root: Path):
 
 
 def resolve_srt_sheet(wb, sheet_arg: str | None):
-    """決定要讀取 I 欄的工作表。"""
-    if sheet_arg:
-        sheet_names = [s.name for s in wb.sheets]
-        if sheet_arg not in sheet_names:
-            raise ValueError(f"活頁簿找不到工作表【{sheet_arg}】，現有工作表：{sheet_names}")
-        return wb.sheets[sheet_arg]
-
-    active = wb.sheets.active
-    header = active.range((1, SRT_COL)).value
-    if header and str(header).strip() == HEADER_VALUE:
-        return active
-
+    """取得【SRT漢字注音】工作表。"""
+    sheet_name = sheet_arg or DEFAULT_SHEET_NAME
     sheet_names = [s.name for s in wb.sheets]
-    if DEFAULT_SHEET_NAME in sheet_names:
-        return wb.sheets[DEFAULT_SHEET_NAME]
+    if sheet_name not in sheet_names:
+        raise ValueError(f"活頁簿找不到工作表【{sheet_name}】，現有工作表：{sheet_names}")
+    return wb.sheets[sheet_name]
 
-    for sheet in wb.sheets:
-        value = sheet.range((1, SRT_COL)).value
-        if value and str(value).strip() == HEADER_VALUE:
-            return sheet
 
-    raise ValueError(f"找不到含【{HEADER_VALUE}】之 I 欄工作表（預設：{DEFAULT_SHEET_NAME}）。")
+def build_srt_block(index: str, show: str, hide: str, han_ji: str, piau_im: str) -> str:
+    """組裝單一 SRT 區塊（編號／時間軸／漢字／漢字標音）。"""
+    lines = [index, f"{show} --> {hide}", han_ji]
+    if piau_im:
+        lines.append(piau_im)
+    return "\n".join(lines)
 
 
 def collect_srt_blocks(sheet) -> list[str]:
-    """自 I 欄第 2 列起讀取 SRT 區塊，遇空列即停。"""
+    """自第 4 列起讀取 A／B／C／Q／R，遇 Q 欄空白即停。"""
     blocks: list[str] = []
     row = START_ROW
+    seq = 1
     while True:
-        cell_value = sheet.range((row, SRT_COL)).value
-        if cell_value is None or str(cell_value).strip() == "":
+        han_ji = cell_text(sheet.range((row, HAN_JI_COL)).value)
+        if not han_ji:
             break
-        block = str(cell_value).replace("\r\n", "\n").replace("\r", "\n").strip()
-        if block:
-            blocks.append(block)
+
+        show = format_srt_time(sheet.range((row, SHOW_COL)).value)
+        hide = format_srt_time(sheet.range((row, HIDE_COL)).value)
+        if not show or not hide:
+            logging_warning(
+                f"第 {row} 列起缺少顯示時刻（B）或隱藏時刻（C），"
+                f"已匯出前 {len(blocks)} 則；其餘漢字列略過。"
+            )
+            break
+
+        index = str(seq)
+        raw_index = sheet.range((row, INDEX_COL)).value
+        if raw_index is not None and str(raw_index).strip() != "":
+            try:
+                index = str(int(float(raw_index)))
+            except (TypeError, ValueError):
+                index = str(seq)
+
+        piau_im = cell_text(sheet.range((row, PIAU_IM_COL)).value)
+        blocks.append(build_srt_block(index, show, hide, han_ji, piau_im))
+        seq += 1
         row += 1
     return blocks
 
@@ -165,7 +203,7 @@ def write_srt_file(blocks: list[str], output_path: Path) -> Path:
 
 
 def process(wb, args) -> int:
-    """讀取 I 欄 SRT 並輸出文字檔。"""
+    """自【SRT漢字注音】組裝 SRT 並輸出文字檔。"""
     logging_process_step("<=========== 作業開始！==========>")
 
     try:
@@ -174,18 +212,23 @@ def process(wb, args) -> int:
 
         logging_process_step(f"活頁簿：{wb.fullname}")
         logging_process_step(f"工作表：{sheet.name}")
-        logging_process_step(f"來源欄：{xw.utils.col_name(SRT_COL)}（自第 {START_ROW} 列起）")
+        logging_process_step(
+            "來源欄：A 編號／B 顯示時刻／C 隱藏時刻／"
+            f"Q 漢字／R 漢字標音（自第 {START_ROW} 列起）"
+        )
         logging_process_step(f"輸出檔：{output_path}")
 
         sheet.activate()
+        fill_timing_columns(sheet)
         blocks = collect_srt_blocks(sheet)
         if not blocks:
-            raise ValueError(f"【{sheet.name}】工作表 I 欄沒有可匯出的 SRT 內容。")
+            raise ValueError(f"【{sheet.name}】工作表 Q 欄自 Q{START_ROW} 起沒有可匯出的漢字內容。")
 
         write_srt_file(blocks, output_path)
+        content = output_path.read_text(encoding="utf-8")
 
         print("=" * 80)
-        print(output_path.read_text(encoding="utf-8"), end="")
+        print(content, end="")
         print("=" * 80)
         logging_process_step(f"已輸出 {len(blocks)} 則字幕至：{output_path}")
         return EXIT_CODE_SUCCESS
@@ -239,14 +282,14 @@ if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser(
-        description="將工作表 I 欄【可匯出SRT】輸出成 SRT 文字檔",
+        description="自【SRT漢字注音】A／B／C／Q／R 欄組裝並輸出 SRT 文字檔",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=f"""
 使用範例：
   python b200_製作字幕檔.py
-      # 預設：作用中活頁簿，輸出至 {DEFAULT_SRT_PATH}
+      # 預設：作用中活頁簿【SRT漢字注音】，輸出至 {DEFAULT_SRT_PATH}
   python b200_製作字幕檔.py --file 【字幕】帛書版道德經。第十一章.xlsx
-  python b200_製作字幕檔.py --sheet 海海人生
+  python b200_製作字幕檔.py --sheet SRT漢字注音
   python b200_製作字幕檔.py --output %USERPROFILE%\\_tmp\\道德經.srt
 """,
     )
@@ -260,7 +303,7 @@ if __name__ == "__main__":
         "--sheet",
         dest="sheet",
         default=None,
-        help=f"工作表名稱；未指定時，作用中工作表 I1 若為【{HEADER_VALUE}】則用之，否則用【{DEFAULT_SHEET_NAME}】",
+        help=f"工作表名稱（預設：{DEFAULT_SHEET_NAME}）",
     )
     parser.add_argument(
         "--output",

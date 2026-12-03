@@ -1,8 +1,9 @@
-"""b000_抄寫到SRT漢字注音工作表.py v0.1.6
+"""b000_抄寫到SRT漢字注音工作表.py v0.1.7
 
 自【漢字注音】工作表讀取各漢字單元的【漢字列】與【台語音標列】，
 依活頁簿名稱【SRT漢字標音】將台語音標轉成【漢字標音】，
-再依斷句規則抄入【SRT漢字注音】工作表 Q 欄（漢字）與 R 欄（漢字標音）。
+再依斷句規則抄入【SRT漢字注音】工作表 Q 欄（漢字）與 R 欄（漢字標音），
+並自動填寫 A:E（編號／顯示時刻／隱藏時刻／持續時間／間距）。
 
 【SRT漢字注音】自【SRT漢字注音【模版】】複製製作；若已存在則先刪除後重製。
 程式結束前，將【SRT漢字注音】索引標籤顏色設為梅紅色（#A02B93）。
@@ -24,6 +25,7 @@ Console 輸出：
  - --lo_ma：只輸出羅馬字（漢字標音）列（每列後接空白行）。
 
 更新紀錄：
+ - v0.1.7 2026-03-02: 抄寫 Q／R 後一併自動填寫 A:E（共用 mod_srt_timing）。
  - v0.1.6 2026-03-02: Console 每組改為漢字／標音後接空白行。
  - v0.1.5 2026-11-30: Console 改為漢字／羅馬字交替輸出；新增 --han_ji、--lo_ma。
  - v0.1.4 2026-10-29: 【SRT漢字注音】改由【SRT漢字注音【模版】】複製製作，結束前將索引標籤顏色設為梅紅色（#A02B93）。
@@ -58,6 +60,7 @@ from mod_logging import (
     logging_exception,
     logging_process_step,
 )
+from mod_srt_timing import fill_timing_columns
 from mod_標音 import PiauIm, is_han_ji, tlpa_tng_han_ji_piau_im
 
 # =========================================================================
@@ -574,12 +577,14 @@ def process(wb, args) -> int:
         source_cells = collect_source_cells(source_sheet, total_lines, start_col, end_col)
         sentences = build_sentences(source_cells, converter)
         written = write_sentences(target_sheet, sentences)
+        timing_rows = fill_timing_columns(target_sheet)
         target_sheet.activate()
 
         print("=" * 80)
         print_sentences(sentences, mode=console_mode)
         print("=" * 80)
         logging_process_step(f"已抄寫 {written} 列至【{TARGET_SHEET_NAME}】Q／R 欄。")
+        logging_process_step(f"已同步填寫【{TARGET_SHEET_NAME}】A:E 共 {timing_rows} 列。")
         set_sheet_tab_color(target_sheet, TAB_COLOR_PLUM)
         logging_process_step(f"已將【{TARGET_SHEET_NAME}】索引標籤顏色設為梅紅色（#A02B93）。")
         return EXIT_CODE_SUCCESS
