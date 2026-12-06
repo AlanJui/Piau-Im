@@ -26,10 +26,14 @@ a109_漢字注音工作表校對.py V0.3
   C 鍵            : 啟用／關閉變調標音樣式
   R 鍵            : 切換【畫紅框線標示】
   = 鍵            : 填入人工標音標記
+  Del 鍵          : 去除手動輸入的音節，並刪除【人工標音字庫】紀錄
   ESC             : 結束程式
 ======================================================================
 
 變更紀錄：
+V0.16 (2026-12-06): Del 鍵改為去除【人工標音】儲存格中使用者手動輸入的音節，
+並自【人工標音字庫】移除該漢字座標；該筆座標清空時，整筆紀錄一併刪除。
+
 V0.15 (2026-11-24): 新增 D 鍵，呼叫三合一漢字典 API（a251）更換漢字讀音；
 空白鍵仍使用本機個人字典（a250）。
 
@@ -184,6 +188,7 @@ except ImportError as e:
     print(f"警告：無法載入 a260 模組：{e}")
 
 from mod_window_focus import activate_console_window, capture_console_hwnd
+from mod_程式 import ExcelCell, Program
 
 # =========================================================================
 # 常數定義
@@ -904,7 +909,7 @@ class NavigationController:
                     # = 鍵：引用既有的人工標音
                     self.pending_action = "fill_manual_mark"
             elif key == keyboard.Key.delete:
-                # Del 鍵：清除人工標音
+                # Del 鍵：去除手動輸入的音節，並刪除【人工標音字庫】紀錄
                 self.pending_action = "clear_manual_annotation"
             elif key == keyboard.Key.esc:
                 self.pending_action = "esc"
@@ -1011,7 +1016,7 @@ class NavigationController:
                 self.manual_input_annotation()
 
             elif action == "clear_manual_annotation":
-                # 清除人工標音
+                # 去除手動輸入的音節，並刪除【人工標音字庫】紀錄
                 self.clear_manual_annotation()
 
             elif action == "toggle_bian_tiau":
@@ -1627,54 +1632,98 @@ class NavigationController:
         return all(int(round(color[i])) == BIAN_TIAU_FILL_COLOR[i] for i in range(3))
 
     def clear_manual_annotation(self):
-        """清除當前儲存格上方兩列的人工標音儲存格內容"""
+        """去除人工標音儲存格中使用者手動輸入的音節，並刪除人工標音字庫對應紀錄。
+
+        【=】是引用既有標音的標記，不是手動輸入的音節，故略過。
+        同一筆字庫紀錄若還指向其他座標，只移除此格；座標清單清空才刪整筆。
+        【台語音標】與【漢字標音】維持原內容。
+        """
+        program = None
+        xls_cell = None
         try:
-            # 計算人工標音儲存格的位置（當前儲存格上方兩列）
             manual_annotation_row = self.current_row - 2
             manual_annotation_col = self.current_col
-
-            # 確認位置有效
             if manual_annotation_row < 1:
-                print("\n⚠️  無法清除：當前位置沒有人工標音儲存格")
+                print("\n⚠️  無法去除：當前位置沒有人工標音儲存格")
                 return
 
-            # 取得儲存格資訊
             col_letter = xw.utils.col_name(manual_annotation_col)
             target_cell_address = f"{col_letter}{manual_annotation_row}"
             target_cell = self.sheet.range((manual_annotation_row, manual_annotation_col))
-            current_value = target_cell.value or ""
+            current_value = target_cell.value
+            syllable = str(current_value).strip() if current_value is not None else ""
 
-            # 如果儲存格已經是空的
-            if not current_value:
+            if not syllable:
                 print(f"\n⚠️  人工標音儲存格 {target_cell_address} 已經是空的")
                 return
+            if syllable == "=":
+                print(f"\n⚠️  {target_cell_address} 是引用標記【=】，不是使用者手動輸入的音節，未去除")
+                return
 
-            print(f"\n清除人工標音：{target_cell_address}【{current_value}】")
+            han_ji_cell = self.sheet.range((self.current_row, self.current_col))
+            han_ji = str(han_ji_cell.value).strip() if han_ji_cell.value is not None else ""
+            coordinate = (self.current_row, self.current_col)
+            print(f"\n去除手動輸入音節：{target_cell_address}【{syllable}】（漢字：【{han_ji}】，座標：{coordinate}）")
 
-            # 清除儲存格內容
-            # target_cell.value = ""
-            target_cell.value = "#"
-            print(f"✓ 已清除 {target_cell_address} 的人工標音")
+            self.select_current_cell()
+            program = Program(wb=self.wb, args=self.build_query_args())
+            xls_cell = ExcelCell(
+                program=program,
+                new_jin_kang_piau_im_ji_khoo_sheet=False,
+                new_piau_im_ji_khoo_sheet=False,
+                new_khuat_ji_piau_sheet=False,
+            )
+            removed = self._remove_manual_annotation_record(
+                ji_khoo=xls_cell.jin_kang_piau_im_ji_khoo_dict,
+                han_ji=han_ji,
+                coordinate=coordinate,
+            )
+            if not removed:
+                print(f"⚠️  【人工標音字庫】找不到漢字【{han_ji}】、座標 {coordinate} 的紀錄，僅去除儲存格音節")
 
-            # 呼叫 a224 程式以更新台語音標與漢字標音
-            print("\n正在更新台語音標與漢字標音...")
-            try:
-                if HAS_A224:
-                    # 創建簡單的 args 物件（模擬命令列參數），並帶入目前漢字儲存格
-                    exit_code = jin_kang_piau_im_ca_taigi_im_piau(wb=self.wb, args=self.build_query_args())
-                    if exit_code == 0:
-                        print("✓ 已完成台語音標與漢字標音更新\n")
-                    else:
-                        print(f"⚠️  更新結果：exit_code = {exit_code}\n")
-                else:
-                    print("⚠️  a224 模組未載入，無法更新\n")
-            except Exception as e:
-                logging.error(f"更新台語音標與漢字標音失敗：{e}")
-                print(f"❌ 更新失敗：{e}\n")
-
+            target_cell.value = ""
+            print(f"✓ 已去除 {target_cell_address} 的手動輸入音節")
         except Exception as e:
-            logging.error(f"清除人工標音失敗：{e}")
-            print(f"\n❌ 清除失敗：{e}\n")
+            logging.error(f"去除手動輸入音節失敗：{e}")
+            print(f"\n❌ 去除失敗：{e}\n")
+        finally:
+            if xls_cell is not None:
+                try:
+                    xls_cell.db_manager.disconnect()
+                except Exception:
+                    pass
+            if program is not None:
+                try:
+                    program.disconnect_db()
+                except Exception:
+                    pass
+            self.select_current_cell()
+
+    def _remove_manual_annotation_record(self, ji_khoo, han_ji: str, coordinate: tuple[int, int]) -> bool:
+        """自【人工標音字庫】移除此漢字座標；座標清單清空時，該筆紀錄不再寫回。"""
+        entry = ji_khoo.get_entry_by_han_ji_and_coordinate(han_ji=han_ji, coordinate=coordinate)
+        record_han_ji = han_ji
+        if entry is None:
+            found = ji_khoo.get_entry_by_coordinate(coordinate)
+            if not found:
+                return False
+            record_han_ji, entry = found
+
+        only_this_cell = len(entry.get("coordinates") or []) <= 1
+        im_piau = entry.get("tai_gi_im_piau", "")
+        ji_khoo.remove_coordinate_by_han_ji_and_coordinate(han_ji=record_han_ji, coordinate=coordinate)
+        exit_code = ji_khoo.save_to_sheet(wb=self.wb, sheet_name="人工標音字庫")
+        if exit_code != 0:
+            raise RuntimeError("寫回【人工標音字庫】失敗")
+
+        if only_this_cell:
+            print(f"✓ 已刪除【人工標音字庫】紀錄：漢字【{record_han_ji}】，台語音標【{im_piau}】，座標 {coordinate}")
+        else:
+            print(
+                f"✓ 已自【人工標音字庫】紀錄移除座標 {coordinate}"
+                f"（漢字【{record_han_ji}】，台語音標【{im_piau}】；其他座標仍保留）"
+            )
+        return True
 
 
 def read_han_ji_with_keyboard(wb, view_mode=False, console_hwnd=None, start_cell=None) -> int:
@@ -1735,6 +1784,7 @@ def read_han_ji_with_keyboard(wb, view_mode=False, console_hwnd=None, start_cell
         print("  C 鍵            : 啟用／關閉變調標音樣式（淡灰 #E8E8E8／無填滿）")
         print("  R 鍵            : 切換【畫紅框線標示】")
         print("  = 鍵            : 填入人工標音標記")
+        print("  Del 鍵          : 去除手動輸入的音節，並刪除【人工標音字庫】紀錄")
         print("  ESC             : 結束程式")
         print("=" * 70)
         print(f"總行數：{controller.total_lines}")
