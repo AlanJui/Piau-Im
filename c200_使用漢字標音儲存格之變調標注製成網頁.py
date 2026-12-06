@@ -1,16 +1,19 @@
 """
-c200_使用漢字標音儲存格之變調標注製成網頁.py v0.1.0
+c200_使用漢字標音儲存格之變調標注製成網頁.py v0.2.0
 
-依 a400 的網頁骨架產出 HTML，資料來源為《漢字注音【標變調】》工作表：
+類似 a400：依工作表製成帶 Ruby 的網頁。
+資料來源為 c100 做好的【漢字注音【標變調模版】】，本程式不改工作表上的標音。
 
-1. 先執行 c100，將【台語音標】轉成【本調／變調】並寫入【漢字標音】儲存格。
-2. 再執行本程式：
-   - 【漢字標音】儲存格內容直接寫入 <ruby> 的 <rt>（不再依【上邊標音】轉換）。
-   - 由【台語音標】轉成標準【方音符號】，寫入 <rtc>。
-   - 標點、空白、非漢字以 <span> 輸出，不進入 <rt>。
+- <rt> 直接採用該表【漢字標音】（已是變調標準格式）。
+- <rtc> 由【台語音標】轉成【方音符號】。
+- 每個漢字各自一個 <ruby>。詞與詞之間的連字號不標示。
+- 標點、空白、非漢字以 <span> 輸出，不進入 <rt>。
 
-<ruby> 仍附 data-tlpa、data-pian-tiau，供網頁標音切換器使用。
-頁面 meta【使用變調標音格式】不寫成「是」，避免切換器在載入時覆寫已寫好的 <rt>。
+<ruby> 仍附 data-tlpa、data-pian-tiau。
+頁面 meta【使用變調標音格式】留空，避免切換器在載入時覆寫已寫好的 <rt>。
+
+更新紀錄：
+- v0.2.0 2026-12-06: 改讀【漢字注音【標變調模版】】；Ruby 逐字標音，不加連字號。
 """
 
 import os
@@ -40,7 +43,7 @@ BIAN_TIAU_FILL_COLOR = (232, 232, 232)
 # 雙排：上端為漢字標音（<rt>），右端為方音符號（<rtc>）
 PAI_BAN_CLASS = "Siang_Pai"
 HONG_IM_HU_HO = "方音符號"
-SOURCE_SHEET_NAME = "漢字注音【標變調】"
+SOURCE_SHEET_NAME = "漢字注音【標變調模版】"
 
 init_logging()
 
@@ -149,9 +152,9 @@ class CellProcessor(ExcelCell):
         pian_tiau: bool = False,
     ) -> tuple:
         """
-        產製 <ruby>。
+        產製 <ruby>。每個漢字一組，不在音節之間加連字號。
 
-        <rt> 直接採用【漢字標音】儲存格（c100 已寫入的本調／變調）。
+        <rt> 直接採用【漢字標音】儲存格（c100 寫入的變調標準格式）。
         <rtc> 為由台語音標轉成的方音符號。
         """
         tab = "\t"
@@ -399,15 +402,21 @@ def _build_head_extra(wb, piau_im_huat: str) -> str:
 def process(wb, args) -> int:
     logging_process_step("<=========== 作業開始！==========>")
     try:
+        if SOURCE_SHEET_NAME not in [item.name for item in wb.sheets]:
+            logging_exc_error(
+                msg=f"找不到工作表【{SOURCE_SHEET_NAME}】。請先執行 c100。",
+                error=None,
+            )
+            return EXIT_CODE_PROCESS_FAILURE
         program = Program(
             wb=wb, args=args, hanji_piau_im_sheet_name=SOURCE_SHEET_NAME
         )
         xls_cell = CellProcessor(program=program)
         sheet = wb.sheets[SOURCE_SHEET_NAME]
         sheet.activate()
-        print("開始以【漢字標音儲存格】與【方音符號】製作網頁！")
+        print(f"開始依【{SOURCE_SHEET_NAME}】製作 Ruby 網頁（不加連字號）！")
         logging_process_step(
-            "【漢字標音】儲存格 → <rt>；台語音標轉【方音符號】→ <rtc>。"
+            "【漢字標音】儲存格 → <rt>；台語音標轉【方音符號】→ <rtc>。音節之間不加連字號。"
         )
         html_content = xls_cell._process_sheet(sheet)
 

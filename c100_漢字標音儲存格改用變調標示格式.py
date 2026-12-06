@@ -1,14 +1,17 @@
-"""c100_漢字標音儲存格改用變調標示格式.py v0.1.2
+"""c100_漢字標音儲存格改用變調標示格式.py v0.2.0
 
-若尚無【漢字注音【標變調】】工作表，先自【漢字注音】複製一張。
-再於【漢字注音【標變調】】將各個【漢字標音】儲存格，依【漢字】儲存格底色，
-改寫成【變調標音格式】或【本調標音格式】。原文【漢字注音】維持不變。
+自【漢字注音】複製製作【漢字注音【標變調模版】】。
+目標已存在時先刪除再重製。原文【漢字注音】維持不變。
 
-判斷規則：
-- 漢字儲存格底色為淺灰 #E8E8E8 → 變調標音格式（例：duan⁵⁻³）
-- 其餘漢字儲存格 → 本調標音格式（例：duan⁵）
+【漢字標音】儲存格改以【變調標準格式】寫入（標音系統取【標音方法】）：
+- 漢字儲存格底色為淺灰 #E8E8E8 → 變調（例：duan⁵⁻³）
+- 其餘漢字儲存格 → 本調（例：duan⁵）
 
-掃表迴路邏輯參考 a200 / a201。
+掃描與灰底判斷沿用 b000。每個漢字各自一格，不加入詞與詞之間的連字號。
+
+更新紀錄：
+- v0.2.0 2026-12-06: 改製作【漢字注音【標變調模版】】，漢字標音一律用變調標準格式。
+- v0.1.2: 於【漢字注音【標變調】】依灰底改寫本調／變調。
 """
 
 # =========================================================================
@@ -23,6 +26,7 @@ from typing import Optional
 import xlwings as xw
 
 # 載入自訂模組/函式
+from mod_excel_access import END_COL, START_COL, get_value_by_name
 from mod_logging import (
     init_logging,
     logging_exc_error,
@@ -35,10 +39,9 @@ from mod_標音 import (
     convert_tl_with_tiau_hu_to_tlpa,
     im_piau_iong_tiau_ho,
     is_han_ji,
-    is_punctuation,
     split_tai_gi_im_piau,
 )
-from mod_程式 import ExcelCell, Program
+from mod_程式 import Program
 
 # =========================================================================
 # 常數定義
@@ -53,9 +56,14 @@ EXIT_CODE_UNKNOWN_ERROR = 99
 # 變調標示底色（淺灰）
 BIAN_TIAU_FILL_COLOR = (232, 232, 232)  # #E8E8E8
 
-# 原文工作表，以及實際寫入本調／變調的工作表
+# 原文工作表，以及寫入變調標準格式的工作表
 SOURCE_SHEET_NAME = "漢字注音"
-PIAN_PIAN_TIAU_SHEET_NAME = "漢字注音【標變調】"
+PIAN_PIAN_TIAU_SHEET_NAME = "漢字注音【標變調模版】"
+SYLLABLE_FORMAT = "變調標準格式"
+DEFAULT_TOTAL_LINES = 13
+DEFAULT_CHARS_PER_ROW = 15
+# 漢字列的下一列是漢字標音
+HAN_JI_PIAU_IM_DELTA = 1
 
 # 上標數字
 SUPERSCRIPT_DIGITS = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
@@ -297,212 +305,105 @@ def convert_to_bun_or_bian_tiau_format(
     return format_bun_tiau(body, display_orig, piau_im_huat)
 
 
-# =========================================================================
-# 資料類別：儲存格處理器
-# =========================================================================
-class CellProcessor(ExcelCell):
-    """將漢字標音改寫為本調／變調標示格式。"""
-
-    def __init__(
-        self,
-        program: Program,
-        new_jin_kang_piau_im_ji_khoo_sheet: bool = False,
-        new_piau_im_ji_khoo_sheet: bool = False,
-        new_khuat_ji_piau_sheet: bool = False,
-    ):
-        super().__init__(
-            program=program,
-            new_jin_kang_piau_im_ji_khoo_sheet=new_jin_kang_piau_im_ji_khoo_sheet,
-            new_piau_im_ji_khoo_sheet=new_piau_im_ji_khoo_sheet,
-            new_khuat_ji_piau_sheet=new_khuat_ji_piau_sheet,
-        )
-
-    def _process_non_han_ji(self, cell) -> str:
-        """標點／空白：標點字元略過，不寫入漢字標音列。"""
-        cell_value = cell.value
-        if cell_value is None or str(cell_value).strip() == "":
-            return "【空白字元】"
-
-        str_value = str(cell_value).strip()
-
-        if is_punctuation(str_value):
-            return f"【標點符號】略過：{str_value}"
-
-        return f"【非漢字】：{str_value}"
-
-    def _process_han_ji(self, cell) -> str:
-        """依漢字底色，將漢字標音改為本調或變調格式。"""
-        han_ji = cell.value
-        tai_gi_im_piau_cell = cell.offset(-1, 0)
-        han_ji_piau_im_cell = cell.offset(1, 0)
-
-        tai_gi_im_piau = tai_gi_im_piau_cell.value
-        if not tai_gi_im_piau or str(tai_gi_im_piau).strip() == "":
-            return f"【{han_ji}】台語音標為空，略過。"
-
-        use_bian_tiau = is_bian_tiau_fill(cell)
-        piau_im_huat = self.program.piau_im_huat
-
-        try:
-            new_piau_im = convert_to_bun_or_bian_tiau_format(
-                piau_im=self.program.piau_im,
-                piau_im_huat=piau_im_huat,
-                tai_gi_im_piau=str(tai_gi_im_piau).strip(),
-                use_bian_tiau=use_bian_tiau,
-            )
-        except Exception as e:
-            logging_exception(
-                msg=f"轉換【{han_ji}】本調／變調格式失敗（台語音標：{tai_gi_im_piau}）",
-                error=e,
-            )
-            return f"【{han_ji}】轉換失敗：{e}"
-
-        if not new_piau_im:
-            return f"【{han_ji}】無法產生本調／變調格式（台語音標：{tai_gi_im_piau}）。"
-
-        han_ji_piau_im_cell.value = new_piau_im
-        fmt_name = "變調" if use_bian_tiau else "本調"
-        return f"【{han_ji}】[{tai_gi_im_piau}] → {new_piau_im}（{fmt_name}）"
-
-    def _process_cell(self, cell) -> int:
-        """
-        處理單一漢字儲存格。
-
-        Returns:
-            0=漢字、1=文章終結、2=換行、3=空白／標點
-        """
-        cell_value = cell.value
-
-        if cell_value == "φ":
-            print("【文字終結】")
-            return 1
-        if cell_value == "\n":
-            print("【換行】")
-            return 2
-        if cell_value is None or str(cell_value).strip() == "":
-            print("【空白】")
-            return 3
-        if not is_han_ji(cell_value):
-            msg = self._process_non_han_ji(cell)
-            print(msg)
-            return 3
-
-        msg = self._process_han_ji(cell)
-        print(msg)
-        return 0
-
-    def _process_sheet(self, sheet) -> None:
-        """掃描整張【漢字注音【標變調】】工作表。"""
-        config = self.program
-        total_lines = config.TOTAL_LINES
-        rows_per_line = config.ROWS_PER_LINE
-        line_start_row = config.line_start_row
-        start_col = config.start_col
-        end_col = config.end_col
-        han_ji_row_offset = config.han_ji_row_offset
-
-        active_cell = sheet.range(f"{xw.utils.col_name(start_col)}{line_start_row}")
-        active_cell.select()
-
-        is_eof = False
-        for line_no in range(1, total_lines + 1):
-            if is_eof or line_no > total_lines:
-                break
-
-            self._show_separtor_line(f"處理第 {line_no} 行...")
-            row = line_start_row + (line_no - 1) * rows_per_line + han_ji_row_offset
-
-            for col in range(start_col, end_col + 1):
-                active_cell = sheet.range((row, col))
-                active_cell.select()
-
-                print("-" * 80)
-                print(f"儲存格：{xw.utils.col_name(col)}{row}（{row}, {col}）")
-
-                status_code = self._process_cell(active_cell)
-                if status_code == 1:
-                    is_eof = True
-                    break
-                if status_code == 2:
-                    break
+def _int_named_value(wb, name: str, default: int) -> int:
+    """讀取活頁簿名稱為整數；缺值時回傳 default。"""
+    value = get_value_by_name(wb, name)
+    if value is None or str(value).strip() == "":
+        return default
+    return int(value)
 
 
-def ensure_pian_pian_tiau_sheet(wb):
-    """
-    取得【漢字注音【標變調】】。
+def _named_text(wb, name: str) -> str:
+    value = get_value_by_name(wb, name)
+    if value is None:
+        return ""
+    text = str(value).strip()
+    return "" if text == "None" else text
 
-    工作表不存在時，自【漢字注音】複製一張再進行標變調。
-    已存在則沿用，不覆寫。
-    """
+
+def copy_bian_tiau_sheet(wb):
+    """自【漢字注音】複製【漢字注音【標變調模版】】。目標已存在時先刪除。"""
     sheet_names = [sheet.name for sheet in wb.sheets]
-    if PIAN_PIAN_TIAU_SHEET_NAME in sheet_names:
-        logging_process_step(
-            f"工作表【{PIAN_PIAN_TIAU_SHEET_NAME}】已存在，直接於該表標示變調。"
-        )
-        return wb.sheets[PIAN_PIAN_TIAU_SHEET_NAME]
-
     if SOURCE_SHEET_NAME not in sheet_names:
-        logging_exc_error(
-            msg=(
-                f"找不到工作表【{SOURCE_SHEET_NAME}】，"
-                f"無法複製【{PIAN_PIAN_TIAU_SHEET_NAME}】。"
-                f"現有工作表：{sheet_names}"
-            ),
-            error=None,
+        raise ValueError(
+            f"找不到工作表【{SOURCE_SHEET_NAME}】，無法製作【{PIAN_PIAN_TIAU_SHEET_NAME}】。"
+            f"現有工作表：{sheet_names}"
         )
-        return None
 
-    logging_process_step(
-        f"工作表【{PIAN_PIAN_TIAU_SHEET_NAME}】不存在，"
-        f"自【{SOURCE_SHEET_NAME}】複製。"
-    )
     app = wb.app
     previous_alerts = app.display_alerts
     app.display_alerts = False
     try:
+        if PIAN_PIAN_TIAU_SHEET_NAME in sheet_names:
+            logging_process_step(f"工作表【{PIAN_PIAN_TIAU_SHEET_NAME}】已存在，先刪除後自【{SOURCE_SHEET_NAME}】重新製作。")
+            wb.sheets[PIAN_PIAN_TIAU_SHEET_NAME].delete()
         source = wb.sheets[SOURCE_SHEET_NAME]
         target = source.copy(after=source, name=PIAN_PIAN_TIAU_SHEET_NAME)
     finally:
         app.display_alerts = previous_alerts
 
-    logging_process_step(
-        f"已自【{SOURCE_SHEET_NAME}】複製製作【{target.name}】。"
-    )
+    logging_process_step(f"已自【{SOURCE_SHEET_NAME}】複製製作【{target.name}】。")
     return target
 
 
+def fill_bian_tiau_annotations(wb, target) -> tuple[int, int]:
+    """依灰底，把目標表的【漢字標音】寫成變調標準格式。回傳（寫入字數, 其中變調字數）。"""
+    from b000_抄寫到SRT漢字注音工作表 import HanJiPiauImConverter, collect_source_cells
+
+    piau_im_huat = _named_text(wb, "標音方法")
+    if not piau_im_huat:
+        raise ValueError("無法讀取名稱【標音方法】。")
+
+    total_lines = _int_named_value(wb, "每頁總列數", DEFAULT_TOTAL_LINES)
+    chars_per_row = _int_named_value(wb, "每列總字數", DEFAULT_CHARS_PER_ROW)
+    end_col = min(START_COL + chars_per_row - 1, END_COL)
+    han_ji_khoo = _named_text(wb, "漢字庫") or "河洛話"
+    converter = HanJiPiauImConverter(
+        PiauIm(han_ji_khoo=han_ji_khoo),
+        piau_im_huat,
+        SYLLABLE_FORMAT,
+    )
+    source = wb.sheets[SOURCE_SHEET_NAME]
+    source_cells = collect_source_cells(source, total_lines, START_COL, end_col)
+
+    written = 0
+    sandhi_count = 0
+    for cell in source_cells:
+        han_ji = "" if cell["han_ji"] is None else str(cell["han_ji"]).strip()
+        if not han_ji or not is_han_ji(han_ji):
+            continue
+        tai_gi = "" if cell["tai_gi_im_piau"] is None else str(cell["tai_gi_im_piau"]).strip()
+        if not tai_gi:
+            logging_warning(f"【{han_ji}】台語音標為空，略過漢字標音。")
+            continue
+        sandhi = bool(cell["sandhi"])
+        piau_im = converter.convert(tai_gi, sandhi=sandhi)
+        target.range((cell["han_ji_row"] + HAN_JI_PIAU_IM_DELTA, cell["col"])).value = piau_im
+        written += 1
+        if sandhi:
+            sandhi_count += 1
+    logging_process_step(f"【標音方法】：{piau_im_huat}")
+    logging_process_step(f"【音節標音格式】：{SYLLABLE_FORMAT}")
+    return written, sandhi_count
+
+
 def process(wb, args) -> int:
-    """將【漢字注音【標變調】】的漢字標音改為本調／變調標示格式。"""
+    """製作【漢字注音【標變調模版】】，並填入變調標準格式的漢字標音。"""
     logging_process_step("<=========== 作業開始！==========>")
     sheet_name = PIAN_PIAN_TIAU_SHEET_NAME
+    _ = args
 
     try:
-        sheet = ensure_pian_pian_tiau_sheet(wb)
-        if sheet is None:
-            return EXIT_CODE_INVALID_INPUT
-
-        program = Program(wb, args, hanji_piau_im_sheet_name=sheet_name)
-        logging_process_step(f"【標音方法】：{program.piau_im_huat}")
-
-        xls_cell = CellProcessor(
-            program=program,
-            new_jin_kang_piau_im_ji_khoo_sheet=False,
-            new_piau_im_ji_khoo_sheet=False,
-            new_khuat_ji_piau_sheet=False,
-        )
-
-        sheet.activate()
-        xls_cell._process_sheet(sheet=sheet)
-
-        print("=" * 80)
+        target = copy_bian_tiau_sheet(wb)
+        written, sandhi_count = fill_bian_tiau_annotations(wb, target)
+        target.activate()
         logging_process_step(
-            msg=f"已完成【{sheet_name}】本調／變調標示格式轉換。"
+            f"已完成【{sheet_name}】：寫入 {written} 個漢字標音，其中 {sandhi_count} 個為變調（灰底）。"
         )
         return EXIT_CODE_SUCCESS
-
     except Exception as e:
         logging_exception(
-            msg=f"在【{sheet_name}】工作表改寫本調／變調標音格式時發生例外！",
+            msg=f"製作【{sheet_name}】並寫入變調標準格式時發生例外！",
             error=e,
         )
         raise
