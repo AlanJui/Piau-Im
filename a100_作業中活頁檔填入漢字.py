@@ -1,5 +1,5 @@
 """
-a100_作業中活頁檔填入漢字.py V0.2.15
+a100_作業中活頁檔填入漢字.py V0.2.16
 功能：將漢字純文字檔中的漢字，填入 Excel 活頁簿中的【漢字注音】工作表，並自動查找台語音標與漢字標音。
 更新紀錄：
  v0.2.7 2026-02-08：
@@ -26,6 +26,9 @@ a100_作業中活頁檔填入漢字.py V0.2.15
     不再只清到名稱【每頁總列數】為止。
  v0.2.15 2026-11-08:
   - 清除舊資料時，一併拭去【漢字】儲存格上校對用的紅框線，含沾到相鄰格的紅邊。
+ v0.2.16 2026-12-07:
+  - 讀寫【每頁總列數】、【TITLE】時改走活頁簿範圍名稱。
+    工作表上同名、且指到已關閉活頁簿的區域名稱，不再讓程式在初始化時失敗。
 """
 
 # =========================================================================
@@ -60,6 +63,7 @@ from mod_excel_access import (
     calculate_total_lines,
     clear_han_ji_kap_piau_im,
     reset_cells_format_in_sheet,
+    workbook_name,
 )
 from mod_logging import (
     init_logging,
@@ -426,7 +430,7 @@ def extract_and_set_title(wb, file_path):
             match = re.search(r"《(.*?)》", first_line)
             if match:
                 title = match.group(1)
-                wb.names["TITLE"].refers_to_range.value = title
+                workbook_name(wb, "TITLE").refers_to_range.value = title
                 logging.info(f"✅ 已將文件標題《{title}》寫入 env 表 TITLE 名稱格。")
             else:
                 logging.info("❕ 無《標題》可提取，未更新 TITLE。")
@@ -562,7 +566,7 @@ class CellProcessor(ExcelCell):
         # 計算【漢字注音】工作表的【漢字注音行】總行數
         total_lines = calculate_total_lines(sheet)
         try:
-            wb.names["每頁總列數"].refers_to_range.value = total_lines
+            workbook_name(wb, "每頁總列數").refers_to_range.value = total_lines
         except Exception:  # noqa: BLE001, S110
             pass  # 若無此名稱定義，則忽略（不影響主流程）
 

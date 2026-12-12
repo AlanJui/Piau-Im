@@ -617,11 +617,15 @@ def cell_text(value) -> str:
 
 
 def collect_source_cells(sheet, total_lines: int, start_col: int, end_col: int) -> list[dict]:
-    """依漢字行列掃描來源儲存格（含公式，供偵測 CHAR(10)）。"""
+    """依漢字行列掃描來源儲存格（含公式，供偵測 CHAR(10)）。
+
+    以 φ 為文章結束；若【每頁總列數】小於實際文長，會繼續往後掃到終止符或空白列。
+    """
     cells: list[dict] = []
     chars_per_row = end_col - start_col + 1
+    scan_limit = max(int(total_lines or 0), DEFAULT_TOTAL_LINES)
 
-    for line_no in range(1, total_lines + 1):
+    for line_no in range(1, scan_limit + 1):
         base_row = START_ROW_NO + (line_no - 1) * ROWS_PER_LINE
         han_ji_row = base_row + HAN_JI_OFFSET
         tai_gi_row = base_row + TAI_GI_IM_PIAU_OFFSET
@@ -631,11 +635,17 @@ def collect_source_cells(sheet, total_lines: int, start_col: int, end_col: int) 
         han_formulas = _as_row_values(han_range.formula, chars_per_row)
         tai_gi_values = _as_row_values(tai_gi_range.value, chars_per_row)
 
+        row_has_content = False
+        found_end = False
         for offset, col in enumerate(range(start_col, end_col + 1)):
             han_ji = han_values[offset] if offset < len(han_values) else None
             sandhi = False
-            if han_ji is not None and cell_text(han_ji).strip() != "":
+            text = cell_text(han_ji).strip()
+            if text:
+                row_has_content = True
                 sandhi = is_sandhi_fill(sheet.range((han_ji_row, col)).color)
+            if is_end_mark(han_ji):
+                found_end = True
             cells.append(
                 {
                     "line_no": line_no,
@@ -647,6 +657,13 @@ def collect_source_cells(sheet, total_lines: int, start_col: int, end_col: int) 
                     "sandhi": sandhi,
                 }
             )
+            if found_end:
+                break
+
+        if found_end:
+            break
+        if not row_has_content:
+            break
     return cells
 
 

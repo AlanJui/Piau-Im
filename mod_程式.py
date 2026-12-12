@@ -1,5 +1,5 @@
 """
-mod_程式.py V0.2.21
+mod_程式.py V0.2.22
 
 本系統各功能之程式架構模版。
 模版中包含程式配置類別 Program 及儲存格處理器類別 ExcelCell。
@@ -19,6 +19,7 @@ mod_程式.py V0.2.21
 - v0.2.19 2026-10-29: 空白鍵手動補入缺字讀音時，【標音字庫】若無該座標，仍寫入【台語音標】與【漢字標音】，並補入字庫紀錄。
 - v0.2.20 2026-10-31: 另存新檔若目標就是目前開啟的活頁簿，改為直接儲存，避免 Excel SaveAs 失敗。
 - v0.2.21 2026-11-09: 相對的【OUTPUT_PATH】改接在專案根目錄下。活頁簿在專案根目錄時，不再存到上一層的 output 目錄。
+- v0.2.22 2026-12-07: 讀取範圍名稱改走活頁簿範圍。同名的工作表區域名稱若指到已關閉的活頁簿，不再讓 Program 初始化失敗。
 """
 
 # =========================================================================
@@ -52,6 +53,7 @@ from mod_excel_access import (
     get_current_directory_from_workbook,
     get_line_no_by_row,
     get_row_by_line_no,
+    workbook_name,
 )
 from mod_logging import (  # 設定日誌
     init_logging,
@@ -119,22 +121,22 @@ class Program:
         DB_KONG_UN = os.getenv("DB_KONG_UN", "Kong_Un.db")
         # 初始化字典物件
         # self.db_path = 'Ho_Lok_Ue.db' if self.han_ji_khoo_name == '河洛話' else 'Khong_Un.db'
-        self.han_ji_khoo_name = wb.names["漢字庫"].refers_to_range.value  # Table: 漢字庫
+        self.han_ji_khoo_name = workbook_name(wb, "漢字庫").refers_to_range.value  # Table: 漢字庫
         self.db_path = DB_HO_LOK_UE if self.han_ji_khoo_name == "河洛話" else DB_KONG_UN
         self.db_name = Path(self.db_path).name
         # 【注意】活頁簿命名範圍【漢字庫】存放的是「字典名稱」（河洛話/廣韻），用以決定連接哪個資料庫；
         # 兩個資料庫中，存放漢字讀音的資料表，名稱皆固定為【漢字庫】，切勿誤用字典名稱當資料表名稱。
-        # self.table_name = wb.names["漢字庫"].refers_to_range.value # 不要指定為【河洛話】
+        # self.table_name = workbook_name(wb, "漢字庫").refers_to_range.value # 不要指定為【河洛話】
         self.table_name = "漢字庫"
         self.ji_tian = HanJiTian(self.db_name)
         self.piau_im = PiauIm(han_ji_khoo=self.han_ji_khoo_name)
         # 【漢字注音】工作表描述
         self.hanji_piau_im_sheet_name = hanji_piau_im_sheet_name
-        self.TOTAL_LINES = int(wb.names["每頁總列數"].refers_to_range.value)
+        self.TOTAL_LINES = int(workbook_name(wb, "每頁總列數").refers_to_range.value)
         self.ROWS_PER_LINE = 4
         self.line_start_row = 3  # 第一行【標音儲存格】所在 Excel 列號: 3
         self.line_end_row = self.line_start_row + (self.TOTAL_LINES * self.ROWS_PER_LINE)
-        self.CHARS_PER_ROW = int(wb.names["每列總字數"].refers_to_range.value)
+        self.CHARS_PER_ROW = int(workbook_name(wb, "每列總字數").refers_to_range.value)
         self.start_col = 4
         self.end_col = self.start_col + self.CHARS_PER_ROW - 1
         self.han_ji_orgin_cell = "V3"  # 原始漢字儲存格位置
@@ -146,17 +148,17 @@ class Program:
         # 漢字起始列號
         self.han_ji_start_row = self.line_start_row + self.han_ji_row_offset
         # 標音相關
-        self.piau_im_huat = wb.names["標音方法"].refers_to_range.value
-        self.ue_im_lui_piat = wb.names["語音類型"].refers_to_range.value  # 文讀音或白話音
+        self.piau_im_huat = workbook_name(wb, "標音方法").refers_to_range.value
+        self.ue_im_lui_piat = workbook_name(wb, "語音類型").refers_to_range.value  # 文讀音或白話音
         # =========================================================================
         # 網頁相關設定
         # =========================================================================
-        self.title = wb.names["TITLE"].refers_to_range.value
-        self.image_url = wb.names["IMAGE_URL"].refers_to_range.value
-        self.web_page_format = wb.names["網頁格式"].refers_to_range.value
-        self.han_ji_piau_im_format = wb.names["標音方式"].refers_to_range.value
-        self.siong_pinn_piau_im = wb.names["上邊標音"].refers_to_range.value
-        self.zian_pinn_piau_im = wb.names["右邊標音"].refers_to_range.value
+        self.title = workbook_name(wb, "TITLE").refers_to_range.value
+        self.image_url = workbook_name(wb, "IMAGE_URL").refers_to_range.value
+        self.web_page_format = workbook_name(wb, "網頁格式").refers_to_range.value
+        self.han_ji_piau_im_format = workbook_name(wb, "標音方式").refers_to_range.value
+        self.siong_pinn_piau_im = workbook_name(wb, "上邊標音").refers_to_range.value
+        self.zian_pinn_piau_im = workbook_name(wb, "右邊標音").refers_to_range.value
         # =========================================================================
         # 程式初始化
         # =========================================================================
@@ -169,7 +171,7 @@ class Program:
         self.excel_workbook_file_name = Path(wb.fullname).name
         self.excel_file_stem = Path(wb.fullname).stem
         # Excel 檔案儲存路徑
-        self.output_path = wb.names["OUTPUT_PATH"].refers_to_range.value
+        self.output_path = workbook_name(wb, "OUTPUT_PATH").refers_to_range.value
 
     def _remember_active_cell(self) -> None:
         """
@@ -258,9 +260,9 @@ class Program:
     def get_file_stem_from_env_wb(wb) -> str:
         """從 env 工作表取得【Excel檔案名稱】（不含路徑及副檔名）"""
         try:
-            title = wb.names["TITLE"].refers_to_range.value
-            piau_im_huat = wb.names["標音方法"].refers_to_range.value
-            ue_im_lui_piat = wb.names["語音類型"].refers_to_range.value
+            title = workbook_name(wb, "TITLE").refers_to_range.value
+            piau_im_huat = workbook_name(wb, "標音方法").refers_to_range.value
+            ue_im_lui_piat = workbook_name(wb, "語音類型").refers_to_range.value
             im_piat = ue_im_lui_piat[:2]  # 取 hue_im_lui_piat 前兩個字元
 
             # 主檔名格式
@@ -279,7 +281,7 @@ class Program:
             new_file_stem = Program.get_file_stem_from_env_wb(wb)
             new_file_name = f"{new_file_stem}.xlsx"
             # 將 Excel 檔案名稱寫回 env 工作表
-            wb.names["FILE_NAME"].refers_to_range.value = f"{new_file_name}"
+            workbook_name(wb, "FILE_NAME").refers_to_range.value = f"{new_file_name}"
             return new_file_name
         except Exception as error:
             logging_exception("生成【新活頁簿檔名】，發生錯誤", error=error)
@@ -347,7 +349,7 @@ class Program:
                 # 不可再用活頁簿目錄的上一層：範本 Template.xlsx 就在專案根目錄，
                 # 再往上會存成 C:\Users\AlanJui\work\output7，而不是專案裡的 output7。
                 project_root = Path(__file__).resolve().parent
-                output_dir = str(wb.names["OUTPUT_PATH"].refers_to_range.value or "").strip()
+                output_dir = str(workbook_name(wb, "OUTPUT_PATH").refers_to_range.value or "").strip()
                 output_path = Path(output_dir)
                 if output_path.is_absolute():
                     new_dir_path = output_path
@@ -412,13 +414,13 @@ class Program:
             # 右邊標音：zian_pinn_piau_im
             # 漢字標音格式：han_ji_piau_im_format
 
-            title = wb.names["TITLE"].refers_to_range.value
-            ue_im_lui_piat = wb.names["語音類型"].refers_to_range.value
-            siong_pinn_piau_im = wb.names["上邊標音"].refers_to_range.value
-            zian_pinn_piau_im = wb.names["右邊標音"].refers_to_range.value
+            title = workbook_name(wb, "TITLE").refers_to_range.value
+            ue_im_lui_piat = workbook_name(wb, "語音類型").refers_to_range.value
+            siong_pinn_piau_im = workbook_name(wb, "上邊標音").refers_to_range.value
+            zian_pinn_piau_im = workbook_name(wb, "右邊標音").refers_to_range.value
 
-            piau_im_huat = wb.names["標音方法"].refers_to_range.value
-            piau_im_format = wb.names["標音方式"].refers_to_range.value
+            piau_im_huat = workbook_name(wb, "標音方法").refers_to_range.value
+            piau_im_format = workbook_name(wb, "標音方式").refers_to_range.value
             if piau_im_format == "無預設":
                 han_ji_piau_im_format = piau_im_huat
             elif piau_im_format == "上":

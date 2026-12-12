@@ -1,5 +1,5 @@
 """
-c200_使用漢字標音儲存格之變調標注製成網頁.py v0.2.0
+c200_使用漢字標音儲存格之變調標注製成網頁.py v0.2.1
 
 類似 a400：依工作表製成帶 Ruby 的網頁。
 資料來源為 c100 做好的【漢字注音【標變調模版】】，本程式不改工作表上的標音。
@@ -13,6 +13,7 @@ c200_使用漢字標音儲存格之變調標注製成網頁.py v0.2.0
 頁面 meta【使用變調標音格式】留空，避免切換器在載入時覆寫已寫好的 <rt>。
 
 更新紀錄：
+- v0.2.1 2026-12-11: 內文掃描改以 φ 為結束條件，避免長文超出【每頁總列數】時被截斷。
 - v0.2.0 2026-12-06: 改讀【漢字注音【標變調模版】】；Ruby 逐字標音，不加連字號。
 """
 
@@ -273,14 +274,24 @@ class CellProcessor(ExcelCell):
 """
         program = self.program
         char_count = 0
-        end_row = program.line_end_row + program.han_ji_row_offset
+        # 【每頁總列數】常小於實際文長；內文改掃到 φ（與標題掃描相同上限），避免尾段被截斷。
+        scan_limit_row = 1000
         closing = f"{tab * 4}</p>\n{tab * 3}</div>"
+        found_article_end = False
 
-        for row in range(next_start_row, end_row, program.ROWS_PER_LINE):
+        for row in range(next_start_row, scan_limit_row, program.ROWS_PER_LINE):
             try:
                 sheet.range((row, program.start_col)).select()
             except Exception:
                 pass
+
+            row_values = [
+                sheet.range((row, col)).value
+                for col in range(program.start_col, program.end_col + 1)
+            ]
+            if all(v is None or str(v).strip() == "" for v in row_values):
+                print(f"《空白列，停止掃描》{xw.utils.col_name(program.start_col)}{row}")
+                break
 
             for col in range(program.start_col, program.end_col + 1):
                 han_ji_cell = sheet.range((row, col))
@@ -290,6 +301,7 @@ class CellProcessor(ExcelCell):
                 if val == "φ":
                     char_count += 1
                     print(f"{char_count}. {addr} ==> 《文章終止》\n" + "=" * 80)
+                    found_article_end = True
                     return write_buffer + closing
 
                 if val in ["\n", "\\n"]:
@@ -338,6 +350,8 @@ class CellProcessor(ExcelCell):
                     char_count = 0
                     print("《人工斷行》")
 
+        if not found_article_end:
+            logging_process_step("未遇到文章終止符 φ，已依空白列或掃描上限結束。")
         return write_buffer + closing
 
 

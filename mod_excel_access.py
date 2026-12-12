@@ -1,6 +1,11 @@
 """
-mod_excel_access.py v0.2.2.2
+mod_excel_access.py v0.2.2.3
 提供 Excel 檔案存取相關的輔助函式
+
+v0.2.2.3 2026-12-07:
+  - 讀取範圍名稱時，優先採用活頁簿範圍。同名的工作表區域名稱若指到
+    另一本已關閉的活頁簿，Excel 的 Names("名稱") 會先命中它，
+    RefersToRange 因而丟出 COM 錯誤。
 """
 
 # =========================================================================
@@ -763,6 +768,27 @@ def ensure_sheet_exists(wb, sheet_name):
         return None  # 若發生錯誤，返回 None
 
 
+def workbook_name(wb, name: str):
+    """取得活頁簿範圍的名稱物件。
+
+    Excel 的 ``Names("名稱")`` 會先命中同名的工作表區域名稱。
+    若該區域名稱指到另一本已關閉的活頁簿，``RefersToRange`` 會丟出
+    COM 錯誤 0x800A03EC，把活頁簿裡正確的名稱蓋掉。
+    活頁簿範圍的 Name 不含驚嘆號；工作表範圍是「工作表!名稱」。
+    沒有活頁簿範圍時，才改用第一個同名的工作表區域名稱。
+    """
+    sheet_local = None
+    for item in wb.names:
+        item_name = item.name
+        if item_name == name:
+            return item
+        if sheet_local is None and item_name.endswith(f"!{name}"):
+            sheet_local = item
+    if sheet_local is not None:
+        return sheet_local
+    raise KeyError(name)
+
+
 def get_value_by_name(wb, name: str, sheet_name=None):
     """
     從 Excel 活頁簿中取得具名範圍的值
@@ -771,11 +797,7 @@ def get_value_by_name(wb, name: str, sheet_name=None):
     sheet_name: (選用) 指定工作表名稱，若指定則嘗試搜尋該工作表的具名範圍
     """
     try:
-        # 1. 嘗試直接從活頁簿全域名稱取值
-        if name in wb.names:
-            return wb.names[name].refers_to_range.value
-
-        # 2. 若指定工作表，嘗試從工作表取值
+        # 1. 若指定工作表，先取該工作表的區域名稱
         if sheet_name:
             try:
                 sheet = wb.sheets[sheet_name]
@@ -784,14 +806,8 @@ def get_value_by_name(wb, name: str, sheet_name=None):
             except Exception:
                 pass
 
-        # 3. 嘗試遍歷所有工作表 (若名字是區域性的)
-        # 注意：這可能會因為不同工作表有同名範圍而取到非預期值，
-        # 但通常使用者只會在一個工作表設定這些參數
-        for sheet in wb.sheets:
-            if name in sheet.names:
-                return sheet.names[name].refers_to_range.value
-
-        return None
+        # 2. 優先取活頁簿範圍。同名的工作表區域名稱不可蓋過它。
+        return workbook_name(wb, name).refers_to_range.value
 
     except Exception:
         return None
