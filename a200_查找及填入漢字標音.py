@@ -1,9 +1,15 @@
-"""a200_查找及填入漢字標音.py v0.2.7
+"""a200_查找及填入漢字標音.py v0.2.8
 
 將【漢字注音】工作表中的【漢字】欄位，依據【人工標音】或【台語音標】查找
 【台語音標】，並填入【台語音標】儲存格及【漢字標音】儲存格。
 
+附帶 --pian-tiau 時，先把【漢字注音】複製成【漢字注音【複本】】，保住已塗上的
+變調灰底；標音重算結束前，再把複本上的灰底塗回【漢字注音】。
+
 更新紀錄：
+ - v0.2.8 2026-12-13:
+    加入 --pian-tiau。重算【漢字標音】時，【漢字】儲存格的變調灰底先寄存在
+    【漢字注音【複本】】，結束前塗回，避免重置樣式把灰底清成無塗色。
  - v0.2.6 2024-06-11:
     修正程式結構，改成套用 CellProcessor 類別處理儲存格，並將處理過程中使用的字庫資料直接注入到 CellProcessor 實例中，
     以解決測試過程中無法正確模擬字庫查詢的問題。
@@ -40,7 +46,13 @@ EXIT_CODE_NO_FILE = 1  # 無法找到檔案
 EXIT_CODE_INVALID_INPUT = 2  # 輸入錯誤
 EXIT_CODE_SAVE_FAILURE = 3  # 儲存失敗
 EXIT_CODE_PROCESS_FAILURE = 10  # 過程失敗
-EXIT_CODE_UNKNOWN_ERROR = 99  # 未知錯誤
+EXIT_CODE_UNKNOWN_ERROR = 99
+
+# 【漢字注音】與存放變調灰底的複本
+HAN_JI_SHEET_NAME = "漢字注音"
+PIAN_TIAU_COPY_SHEET_NAME = "漢字注音【複本】"
+# 變調標示底色（淺灰 #E8E8E8），與 c100 相同
+BIAN_TIAU_FILL_COLOR = (232, 232, 232)  # 未知錯誤
 
 # =========================================================================
 # 設定日誌
@@ -160,6 +172,65 @@ class CellProcessor(ExcelCell):
         self.save_all_piau_im_ji_khoo_dicts()
 
 
+def _is_pian_tiau_gray(color) -> bool:
+    """儲存格底色是否為變調淺灰。無塗色或無法讀取時視為不是。"""
+    if not color:
+        return False
+    try:
+        rgb = tuple(int(round(channel)) for channel in color)
+    except (TypeError, ValueError):
+        return False
+    return rgb == BIAN_TIAU_FILL_COLOR
+
+
+def copy_han_ji_sheet_for_pian_tiau(wb):
+    """複製【漢字注音】為【漢字注音【複本】】，保留重置樣式前的變調灰底。
+
+    複本已存在時先刪除再複製，避免沿用上一次執行留下的舊複本。
+    """
+    sheet_names = [sheet.name for sheet in wb.sheets]
+    if HAN_JI_SHEET_NAME not in sheet_names:
+        raise ValueError(
+            f"找不到工作表【{HAN_JI_SHEET_NAME}】，無法保留變調灰底。"
+            f"現有工作表：{sheet_names}"
+        )
+
+    app = wb.app
+    previous_alerts = app.display_alerts
+    app.display_alerts = False
+    try:
+        if PIAN_TIAU_COPY_SHEET_NAME in sheet_names:
+            logging_process_step(
+                f"工作表【{PIAN_TIAU_COPY_SHEET_NAME}】已存在，先刪除後自【{HAN_JI_SHEET_NAME}】重新複製。"
+            )
+            wb.sheets[PIAN_TIAU_COPY_SHEET_NAME].delete()
+        source = wb.sheets[HAN_JI_SHEET_NAME]
+        copy = source.copy(after=source, name=PIAN_TIAU_COPY_SHEET_NAME)
+    finally:
+        app.display_alerts = previous_alerts
+
+    logging_process_step(f"已複製【{HAN_JI_SHEET_NAME}】為【{copy.name}】，用以保留變調灰底。")
+    return copy
+
+
+def restore_pian_tiau_fill(wb, program) -> int:
+    """依【漢字注音【複本】】，把變調灰底塗回【漢字注音】的漢字儲存格。"""
+    copy = wb.sheets[PIAN_TIAU_COPY_SHEET_NAME]
+    target = wb.sheets[HAN_JI_SHEET_NAME]
+    restored = 0
+    for line in range(int(program.TOTAL_LINES)):
+        row = program.han_ji_start_row + line * program.ROWS_PER_LINE
+        for col in range(program.start_col, program.end_col + 1):
+            if not _is_pian_tiau_gray(copy.range((row, col)).color):
+                continue
+            target.range((row, col)).color = BIAN_TIAU_FILL_COLOR
+            restored += 1
+    logging_process_step(
+        f"已自【{PIAN_TIAU_COPY_SHEET_NAME}】將 {restored} 個變調灰底塗回【{HAN_JI_SHEET_NAME}】。"
+    )
+    return restored
+
+
 def process(wb, args) -> int:
     """
     查詢漢字讀音並標注
@@ -174,12 +245,18 @@ def process(wb, args) -> int:
     # 作業初始化
     # --------------------------------------------------------------------------
     logging_process_step("<=========== 作業開始！==========>")
+    sheet_name = HAN_JI_SHEET_NAME
+    keep_pian_tiau = bool(getattr(args, "pian_tiau", False))
 
     try:
+        # 重置樣式會把漢字儲存格的變調灰底清成無塗色，故先留下複本。
+        if keep_pian_tiau:
+            copy_han_ji_sheet_for_pian_tiau(wb)
+
         # --------------------------------------------------------------------------
         # 初始化 process config
         # --------------------------------------------------------------------------
-        program = Program(wb, args, hanji_piau_im_sheet_name="漢字注音")
+        program = Program(wb, args, hanji_piau_im_sheet_name=HAN_JI_SHEET_NAME)
 
         # 建立儲存格處理器
         if args.new:
@@ -201,12 +278,14 @@ def process(wb, args) -> int:
         # 處理作業開始
         # --------------------------------------------------------------------------
         # 處理工作表
-        sheet_name = "漢字注音"
         sheet = wb.sheets[sheet_name]
         sheet.activate()
 
         # 處理整張工作表的各個儲存格
         xls_cell._process_sheet(sheet=sheet)
+
+        if keep_pian_tiau:
+            restore_pian_tiau_fill(wb, program)
 
         # --------------------------------------------------------------------------
         # 處理作業結束
@@ -356,8 +435,9 @@ if __name__ == "__main__":
         epilog="""
 使用範例：
   python a200_查找及填入漢字標音.py          # 執行一般模式
-  python a200_查找及填入漢字標音.py -new     # 建立新的字庫工作表
-  python a200_查找及填入漢字標音.py -test    # 執行測試模式
+  python a200_查找及填入漢字標音.py --new     # 建立新的字庫工作表
+  python a200_查找及填入漢字標音.py --pian-tiau  # 重算標音，並塗回變調灰底
+  python a200_查找及填入漢字標音.py --test    # 執行測試模式
 """,
     )
     parser.add_argument(
@@ -369,6 +449,11 @@ if __name__ == "__main__":
         "--new",
         action="store_true",
         help="建立新的字庫工作表",
+    )
+    parser.add_argument(
+        "--pian-tiau",
+        action="store_true",
+        help="保留【漢字注音】已標示的變調灰底：先複製到【漢字注音【複本】】，結束前塗回",
     )
     args = parser.parse_args()
     new_piau_im_sheets = args.new

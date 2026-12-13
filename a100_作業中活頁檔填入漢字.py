@@ -1,7 +1,10 @@
 """
-a100_作業中活頁檔填入漢字.py V0.2.16
+a100_作業中活頁檔填入漢字.py V0.2.17
 功能：將漢字純文字檔中的漢字，填入 Excel 活頁簿中的【漢字注音】工作表，並自動查找台語音標與漢字標音。
 更新紀錄：
+ v0.2.17 2026-12-13:
+  - 抄入漢字之前，先讀全域名稱【每頁總列數】，依該值重置【漢字注音】。
+    名稱所指列數之下，若還有舊漢字或漢字灰底，那些行一併清掉。
  v0.2.7 2026-02-08：
   - 改善操作介面：在填入漢字的過程中，顯示正在處理的段落文字，讓使用者能更清楚目前進度。
   - 改善 total_lines 的計算方式：改為從 Excel 工作表中讀取實際的資料行數，而非使用固定值，提升彈性與適應性。
@@ -104,6 +107,7 @@ XL_LINE_CONTINUOUS = 1
 XL_LINE_NONE = -4142
 XL_WEIGHT_MEDIUM = -4138
 XL_COLOR_RED = 255
+XL_PATTERN_NONE = -4142
 
 # =========================================================================
 # 設定日誌
@@ -114,11 +118,26 @@ init_logging()
 # =========================================================================
 # 主要處理函數
 # =========================================================================
-def annotation_clear_line_count(sheet, program: Program) -> int:
-    """計算要清除的行數。
+def _hanji_row_has_fill(sheet, row: int, start_col: int, end_col: int) -> bool:
+    """這一列漢字儲存格是否還有底色。整列不一致時，Excel 不會回傳單一圖案，視為仍有底色。"""
+    interior = sheet.range((row, start_col), (row, end_col)).api.Interior
+    try:
+        pattern = interior.Pattern
+    except Exception:
+        return True
+    if pattern is None:
+        return True
+    try:
+        return int(pattern) != XL_PATTERN_NONE
+    except (TypeError, ValueError):
+        return True
 
-    名稱【每頁總列數】只代表一頁的編排列數。模版或上一篇若比它更長，
-    那些列上的舊漢字、標音與附註也要一併清掉。
+
+def annotation_clear_line_count(sheet, program: Program) -> int:
+    """依全域名稱【每頁總列數】計算重置行數。
+
+    該名稱是這次要保留的注音行數。它下面若還有上一篇的漢字，或只剩漢字灰底、
+    儲存格已空，那些行也要納入重置，避免舊底色留在文章結尾之後。
     """
     configured = int(program.TOTAL_LINES)
     start_row = program.line_start_row
@@ -150,7 +169,45 @@ def annotation_clear_line_count(sheet, program: Program) -> int:
 
     span = max(last_row - start_row + 1, rows_per_line)
     used_lines = (span + rows_per_line - 1) // rows_per_line
-    return max(configured, used_lines)
+    fill_lines = _hanji_fill_line_count(
+        sheet,
+        program,
+        minimum_lines=configured,
+        value_last_row=last_row,
+        used_last_row=used_last,
+    )
+    return max(configured, used_lines, fill_lines)
+
+
+def _hanji_fill_line_count(
+    sheet,
+    program: Program,
+    minimum_lines: int,
+    value_last_row: int,
+    used_last_row: int,
+) -> int:
+    """漢字列在【每頁總列數】之下若仍有底色，回傳要清到的行號。"""
+    rows_per_line = program.ROWS_PER_LINE
+    row = program.han_ji_start_row
+    line = 1
+    last_line = 0
+    empty_run = 0
+    scan_until = max(
+        program.han_ji_start_row + (minimum_lines - 1) * rows_per_line,
+        value_last_row,
+    )
+    scan_until = min(used_last_row, scan_until + 40 * rows_per_line)
+    while row <= scan_until:
+        if _hanji_row_has_fill(sheet, row, program.start_col, program.end_col):
+            last_line = line
+            empty_run = 0
+        else:
+            empty_run += 1
+            if line > minimum_lines and empty_run >= 30:
+                break
+        row += rows_per_line
+        line += 1
+    return last_line
 
 
 def clear_han_ji_cell_fill(
@@ -697,10 +754,16 @@ def process(wb, args) -> int:
         # 重置工作表
         print("清除儲存格內容作業...")
         han_ji_sheet = wb.sheets["漢字注音"]
+        total_lines_cell = workbook_name(wb, "每頁總列數").refers_to_range
+        program.TOTAL_LINES = int(total_lines_cell.value)
+        logging_process_step(
+            "抄入漢字之前，先依全域名稱【每頁總列數】重置【漢字注音】："
+            f"{total_lines_cell.sheet.name}!{total_lines_cell.address} = {program.TOTAL_LINES}。"
+        )
         clear_lines = annotation_clear_line_count(han_ji_sheet, program)
         logging_process_step(
-            f"清除舊資料共 {clear_lines} 行"
-            f"（名稱【每頁總列數】為 {int(program.TOTAL_LINES)}）。"
+            f"重置【漢字注音】共 {clear_lines} 行"
+            f"（名稱【每頁總列數】為 {program.TOTAL_LINES}）。"
         )
         clear_han_ji_kap_piau_im(
             wb,

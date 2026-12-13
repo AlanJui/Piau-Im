@@ -1,7 +1,9 @@
-"""c100_漢字標音儲存格改用變調標示格式.py v0.2.1
+"""c100_漢字標音儲存格改用變調標示格式.py v0.2.3
 
-自【漢字注音】複製製作【漢字注音【標變調模版】】。
+自【漢字注音【模版】】複製製作【漢字注音【標變調】】。
 目標已存在時先刪除再重製。原文【漢字注音】維持不變。
+新表沿用模版的版面與公式；注音格內容改抄自【漢字注音】。
+模版裡比這篇文章更長的漢字灰底，會在抄入後清掉。
 
 【漢字標音】儲存格改以【變調標準格式】寫入（標音系統取【標音方法】）：
 - 漢字儲存格底色為淺灰 #E8E8E8 → 變調（例：duan⁵⁻³）
@@ -10,6 +12,8 @@
 掃描與灰底判斷沿用 b000。每個漢字各自一格，不加入詞與詞之間的連字號。
 
 更新紀錄：
+- v0.2.3 2026-12-13: 抄入後清掉模版殘留在文章結尾之後的漢字灰底。
+- v0.2.2 2026-12-13: 改以【漢字注音【模版】】製作新表，工作表名稱為【漢字注音【標變調】】。
 - v0.2.1 2026-12-11: 掃描改跟 b000 一樣掃到 φ，避免長文超出【每頁總列數】時尾段未改寫。
 - v0.2.0 2026-12-06: 改製作【漢字注音【標變調模版】】，漢字標音一律用變調標準格式。
 - v0.1.2: 於【漢字注音【標變調】】依灰底改寫本調／變調。
@@ -27,7 +31,14 @@ from typing import Optional
 import xlwings as xw
 
 # 載入自訂模組/函式
-from mod_excel_access import END_COL, START_COL, get_value_by_name
+from mod_excel_access import (
+    END_COL,
+    HAN_JI_OFFSET,
+    ROWS_PER_LINE,
+    START_COL,
+    START_ROW_NO,
+    get_value_by_name,
+)
 from mod_logging import (
     init_logging,
     logging_exc_error,
@@ -57,14 +68,22 @@ EXIT_CODE_UNKNOWN_ERROR = 99
 # 變調標示底色（淺灰）
 BIAN_TIAU_FILL_COLOR = (232, 232, 232)  # #E8E8E8
 
-# 原文工作表，以及寫入變調標準格式的工作表
+# 原文工作表提供注音內容；模版提供版面；新表寫入變調標準格式
 SOURCE_SHEET_NAME = "漢字注音"
-PIAN_PIAN_TIAU_SHEET_NAME = "漢字注音【標變調模版】"
+TEMPLATE_SHEET_NAME = "漢字注音【模版】"
+TARGET_SHEET_NAME = "漢字注音【標變調】"
+PLAIN_TEXT_CELL = "V3"
 SYLLABLE_FORMAT = "變調標準格式"
 DEFAULT_TOTAL_LINES = 120
 DEFAULT_CHARS_PER_ROW = 15
 # 漢字列的下一列是漢字標音
 HAN_JI_PIAU_IM_DELTA = 1
+
+# Excel Range.Find
+XL_VALUES = -4163
+XL_PART = 2
+XL_BY_ROWS = 1
+XL_PREVIOUS = 2
 
 # 上標數字
 SUPERSCRIPT_DIGITS = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
@@ -323,11 +342,16 @@ def _named_text(wb, name: str) -> str:
 
 
 def copy_bian_tiau_sheet(wb):
-    """自【漢字注音】複製【漢字注音【標變調模版】】。目標已存在時先刪除。"""
+    """自【漢字注音【模版】】複製【漢字注音【標變調】】。目標已存在時先刪除。"""
     sheet_names = [sheet.name for sheet in wb.sheets]
-    if SOURCE_SHEET_NAME not in sheet_names:
+    missing = [
+        name
+        for name in (TEMPLATE_SHEET_NAME, SOURCE_SHEET_NAME)
+        if name not in sheet_names
+    ]
+    if missing:
         raise ValueError(
-            f"找不到工作表【{SOURCE_SHEET_NAME}】，無法製作【{PIAN_PIAN_TIAU_SHEET_NAME}】。"
+            f"找不到工作表【{'、'.join(missing)}】，無法製作【{TARGET_SHEET_NAME}】。"
             f"現有工作表：{sheet_names}"
         )
 
@@ -335,19 +359,82 @@ def copy_bian_tiau_sheet(wb):
     previous_alerts = app.display_alerts
     app.display_alerts = False
     try:
-        if PIAN_PIAN_TIAU_SHEET_NAME in sheet_names:
-            logging_process_step(f"工作表【{PIAN_PIAN_TIAU_SHEET_NAME}】已存在，先刪除後自【{SOURCE_SHEET_NAME}】重新製作。")
-            wb.sheets[PIAN_PIAN_TIAU_SHEET_NAME].delete()
-        source = wb.sheets[SOURCE_SHEET_NAME]
-        target = source.copy(after=source, name=PIAN_PIAN_TIAU_SHEET_NAME)
+        if TARGET_SHEET_NAME in sheet_names:
+            logging_process_step(
+                f"工作表【{TARGET_SHEET_NAME}】已存在，先刪除後自【{TEMPLATE_SHEET_NAME}】重新製作。"
+            )
+            wb.sheets[TARGET_SHEET_NAME].delete()
+        template = wb.sheets[TEMPLATE_SHEET_NAME]
+        target = template.copy(after=template, name=TARGET_SHEET_NAME)
     finally:
         app.display_alerts = previous_alerts
 
-    logging_process_step(f"已自【{SOURCE_SHEET_NAME}】複製製作【{target.name}】。")
-    return target
+    logging_process_step(f"已自【{TEMPLATE_SHEET_NAME}】複製製作【{target.name}】。")
+    template_last_row = last_block_value_row(target)
+    source = wb.sheets[SOURCE_SHEET_NAME]
+    copy_article_values(source, target)
+    clear_through_row = max(template_last_row, last_block_value_row(source))
+    return target, clear_through_row
 
 
-def fill_bian_tiau_annotations(wb, target) -> tuple[int, int]:
+def last_block_value_row(sheet) -> int:
+    """注音區塊 D 欄起，最後一個有值的列。找不到時回傳起始列。"""
+    try:
+        used_last = int(sheet.used_range.last_cell.row)
+    except Exception:
+        return START_ROW_NO
+    if used_last < START_ROW_NO:
+        return START_ROW_NO
+    block = sheet.range((START_ROW_NO, START_COL), (used_last, END_COL))
+    found = block.api.Find(
+        What="*",
+        After=block.api.Cells(1),
+        LookIn=XL_VALUES,
+        LookAt=XL_PART,
+        SearchOrder=XL_BY_ROWS,
+        SearchDirection=XL_PREVIOUS,
+        MatchCase=False,
+    )
+    if found is None:
+        return START_ROW_NO
+    return int(found.Row)
+
+
+def copy_article_values(source, target):
+    """把【漢字注音】的注音格內容抄到新表，模版上的公式與欄列版面維持不動。"""
+    last_row = max(
+        int(source.used_range.last_cell.row),
+        int(target.used_range.last_cell.row),
+        START_ROW_NO,
+    )
+    article = source.range((START_ROW_NO, START_COL), (last_row, END_COL))
+    target.range((START_ROW_NO, START_COL), (last_row, END_COL)).value = article.value
+
+    plain_text = target.range(PLAIN_TEXT_CELL)
+    formula = plain_text.formula
+    if not (isinstance(formula, str) and formula.startswith("=")):
+        plain_text.value = source.range(PLAIN_TEXT_CELL).value
+
+    logging_process_step(f"已將【{SOURCE_SHEET_NAME}】的注音內容抄入【{target.name}】。")
+
+
+def clear_hanji_fills(sheet, last_row: int, end_col: int) -> None:
+    """把漢字列底色改回無填滿，清掉模版留在文章結尾後的灰底。人工標音列的黃底不動。"""
+    row = START_ROW_NO + HAN_JI_OFFSET
+    while row <= last_row:
+        sheet.range((row, START_COL), (row, end_col)).color = None
+        row += ROWS_PER_LINE
+
+
+def mark_sandhi_cells(target, source_cells):
+    """依來源灰底，在新表漢字儲存格重塗變調淺灰。"""
+    for cell in source_cells:
+        if not cell["sandhi"]:
+            continue
+        target.range((cell["han_ji_row"], cell["col"])).color = BIAN_TIAU_FILL_COLOR
+
+
+def fill_bian_tiau_annotations(wb, target, clear_through_row: int) -> tuple[int, int]:
     """依灰底，把目標表的【漢字標音】寫成變調標準格式。回傳（寫入字數, 其中變調字數）。"""
     from b000_抄寫到SRT漢字注音工作表 import HanJiPiauImConverter, collect_source_cells
 
@@ -366,6 +453,9 @@ def fill_bian_tiau_annotations(wb, target) -> tuple[int, int]:
     )
     source = wb.sheets[SOURCE_SHEET_NAME]
     source_cells = collect_source_cells(source, total_lines, START_COL, end_col)
+    page_last_row = START_ROW_NO + total_lines * ROWS_PER_LINE - 1
+    clear_hanji_fills(target, max(clear_through_row, page_last_row), END_COL)
+    mark_sandhi_cells(target, source_cells)
 
     written = 0
     sandhi_count = 0
@@ -389,14 +479,14 @@ def fill_bian_tiau_annotations(wb, target) -> tuple[int, int]:
 
 
 def process(wb, args) -> int:
-    """製作【漢字注音【標變調模版】】，並填入變調標準格式的漢字標音。"""
+    """製作【漢字注音【標變調】】，並填入變調標準格式的漢字標音。"""
     logging_process_step("<=========== 作業開始！==========>")
-    sheet_name = PIAN_PIAN_TIAU_SHEET_NAME
+    sheet_name = TARGET_SHEET_NAME
     _ = args
 
     try:
-        target = copy_bian_tiau_sheet(wb)
-        written, sandhi_count = fill_bian_tiau_annotations(wb, target)
+        target, clear_through_row = copy_bian_tiau_sheet(wb)
+        written, sandhi_count = fill_bian_tiau_annotations(wb, target, clear_through_row)
         target.activate()
         logging_process_step(
             f"已完成【{sheet_name}】：寫入 {written} 個漢字標音，其中 {sandhi_count} 個為變調（灰底）。"
