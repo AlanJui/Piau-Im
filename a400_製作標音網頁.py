@@ -1,7 +1,11 @@
 """
-a400_製作標音網頁.py V0.2.2.17
+a400_製作標音網頁.py V0.2.2.18
 
 修改紀錄：
+v0.2.2.18 2026-12-13:
+  - <rt> 依全域名稱【音節標音格式】轉換。
+    【本調用上標調號】輸出輸入式台羅的上標調號，如 sim¹、i³。
+    此格式不在載入時改寫 <rt>，避免切換器覆寫已寫好的上標。
 v0.2.2.9 2026-2-25: 自動産生【文章標題】及【作者姓名】的 Ruby Tag。
 v0.2.2.10 2026-2-27: 變更 _process_sheet() 計算 start_row 的邏輯，確保從【文章標題】及【作者姓名】之後開始讀取內容。
 v0.2.2.11 2026-3-13:
@@ -49,6 +53,21 @@ EXIT_CODE_PROCESS_FAILURE = 10
 # 變調標示底色（淺灰 #E8E8E8），與 c100 相同
 BIAN_TIAU_FILL_COLOR = (232, 232, 232)
 
+# env 名稱【音節標音格式】（env!C22）。列舉見 env!J13:M13。
+SYLLABLE_FORMAT_NAME = "音節標音格式"
+STANDARD_FORMAT = "本調標準格式"
+TONE_NUMBER_FORMAT = "本調用調號"
+SUPERSCRIPT_TONE_FORMAT = "本調用上標調號"
+SANDHI_FORMAT = "變調標準格式"
+SYLLABLE_FORMATS = {
+    STANDARD_FORMAT,
+    TONE_NUMBER_FORMAT,
+    SUPERSCRIPT_TONE_FORMAT,
+    SANDHI_FORMAT,
+}
+# 這兩種 <rt> 切換器不會原樣重畫；meta 留空，載入時才不會被改掉。
+KEEP_WRITTEN_RT_FORMATS = {SUPERSCRIPT_TONE_FORMAT, TONE_NUMBER_FORMAT}
+
 init_logging()
 
 
@@ -70,6 +89,12 @@ class CellProcessor(ExcelCell):
         # 【使用變調標音格式】=「是」：依【上邊標音】將台語音標轉成本調／變調格式作 <rt>
         iong_bian_tiau = get_value_by_name(wb=wb, name="使用變調標音格式")
         self.iong_bian_tiau_piau_im_format = str(iong_bian_tiau or "").strip() == "是"
+        syllable_format = str(get_value_by_name(wb=wb, name=SYLLABLE_FORMAT_NAME) or "").strip()
+        self.syllable_format = "" if syllable_format == "None" else syllable_format
+        omit_yin_ping = str(get_value_by_name(wb=wb, name="省略陰平與陰入調號") or "").strip()
+        # 只影響【本調用調號】：是或未填時不標陰平 1、陰入 4。
+        self.omit_yin_ping_jip = omit_yin_ping in ("", "是", "None")
+        self._syllable_converter = None
 
         self.zu_im_huat_list = {
             "SNI": ["fifteen_yin", "rt", "十五音切語"],
@@ -118,6 +143,27 @@ class CellProcessor(ExcelCell):
         return self.program.piau_im.han_ji_piau_im_tng_huan(
             self.zian_pinn_piau_im, siann_bu, un_bu, tiau_ho
         )
+
+    def _uses_syllable_format(self) -> bool:
+        """【音節標音格式】有列入 env 列舉時，<rt> 改走該格式。"""
+        return self.syllable_format in SYLLABLE_FORMATS
+
+    def _syllable_rt(self, tai_gi_im_piau: str, pian_tiau: bool) -> str:
+        """依【音節標音格式】與【上邊標音】，把台語音標轉成 <rt> 文字。"""
+        siong_huat = str(self.siong_pinn_piau_im or "").strip()
+        if not siong_huat or siong_huat == "None":
+            return ""
+        if self._syllable_converter is None:
+            from b000_抄寫到SRT漢字注音工作表 import HanJiPiauImConverter
+
+            self._syllable_converter = HanJiPiauImConverter(
+                self.program.piau_im,
+                siong_huat,
+                self.syllable_format,
+                omit_yin_ping_jip=self.omit_yin_ping_jip,
+            )
+        sandhi = pian_tiau and self.syllable_format == SANDHI_FORMAT
+        return self._syllable_converter.convert(tai_gi_im_piau, sandhi=sandhi)
 
     def _convert_siong_bun_or_bian_tiau(
         self, tai_gi_im_piau: str, use_bian_tiau: bool
@@ -169,11 +215,13 @@ class CellProcessor(ExcelCell):
         """
         產製 <ruby>。
 
-        使用變調標音格式＝是（且標音方式含「上」）時：
-        - 淺灰底 → data-pian-tiau=true，<rt>＝依【上邊標音】轉成變調格式
-        - 非淺灰 → data-pian-tiau=false，<rt>＝依【上邊標音】轉成本調格式
-        標音方式含「右」時：<rtc> 仍依【右邊標音】標準轉換。
-        使用變調標音格式＝否：延用原處理邏輯。
+        【音節標音格式】有設定時，<rt> 依該格式與【上邊標音】轉換：
+        - 本調用上標調號：輸入式拼音加上標調號，如 sim¹、i³（一律本調）
+        - 本調用調號：如 sim1；【省略陰平與陰入調號】為是時略去 1、4
+        - 變調標準格式：淺灰底為變調，其餘為本調
+        - 本調標準格式：該標音法的標準寫法
+        <rtc> 仍依【右邊標音】的標準格式，每個漢字各自一組 <ruby>。
+        名稱未設定時，沿用【使用變調標音格式】與原處理邏輯。
         """
         TAB = "\t"  # t = char(9) 取名 tab
         LEFT_MARGIN = f"{TAB*5}"  # 左邊距，根據實際需要調整
@@ -196,7 +244,12 @@ class CellProcessor(ExcelCell):
         tiau_ho = zu_im_list[2]
         siong, zian = "", ""
 
-        if self.iong_bian_tiau_piau_im_format:
+        if self._uses_syllable_format():
+            if self._hong_sik_has_siong():
+                siong = self._syllable_rt(tai_gi_im_piau, pian_tiau)
+            if self._hong_sik_has_zian():
+                zian = self._convert_zian_piau_im(siann_bu, un_bu, tiau_ho)
+        elif self.iong_bian_tiau_piau_im_format:
             # ---------- 使用變調標音格式之處理邏輯 ----------
             # <rt>：標音方式＝上 或 上及右
             if self._hong_sik_has_siong():
@@ -501,16 +554,28 @@ def process(wb, args) -> int:
             "上邊標音",
             "右邊標音",
             "使用變調標音格式",
+            SYLLABLE_FORMAT_NAME,
         ]
         meta_list = []
         for k in meta_keys:
             v = get_value_by_name(wb, k)
             if v is None or str(v) == "None":
                 v = ""
+            # 上標調號、調號格式的 <rt> 已寫好。切換器只會重畫成調符或變調，載入時不要覆寫。
+            if (
+                k == "使用變調標音格式"
+                and xls_cell.syllable_format in KEEP_WRITTEN_RT_FORMATS
+            ):
+                v = ""
             meta_list.append(f'<meta name="{k}" content="{v}" />')
         head_extra = "\n    ".join(meta_list)
 
-        if xls_cell.iong_bian_tiau_piau_im_format:
+        if xls_cell.syllable_format:
+            logging_process_step(
+                f"【{SYLLABLE_FORMAT_NAME}】={xls_cell.syllable_format}："
+                "<rt> 依【上邊標音】轉換；<rtc> 仍為【右邊標音】標準格式。"
+            )
+        elif xls_cell.iong_bian_tiau_piau_im_format:
             logging_process_step(
                 "【使用變調標音格式】=是：<rt> 依【上邊標音】轉成本調／變調格式；"
                 "<rtc> 依【右邊標音】（標音方式含「右」時）。"
