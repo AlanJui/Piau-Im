@@ -160,11 +160,18 @@ def _put_reading(
     source: str,
     wen_bai: str = "",
 ) -> None:
-    """同台羅只保留先寫入者（來源優先序由呼叫端保證）。"""
+    """同來源、同台羅只保留先寫入者。
+
+    《雅俗通》《甘字典》《廣韻》各自獨立去重（同音也保留各來源，
+    例：【明】bing5 的廣韻反切可佐證文讀音在中古漢語亦同此音）。
+    """
     key = (tai_lo or "").strip().lower()
-    if not key or key in bag:
+    if not key:
         return
-    bag[key] = {
+    bag_key = f"{source}|{key}"
+    if bag_key in bag:
+        return
+    bag[bag_key] = {
         "識別號": 0,
         "漢字": han_ji,
         "台語音標": key,
