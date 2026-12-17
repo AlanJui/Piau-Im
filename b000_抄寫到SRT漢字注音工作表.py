@@ -1,9 +1,10 @@
-"""b000_抄寫到SRT漢字注音工作表.py v0.2.2
+"""b000_抄寫到SRT漢字注音工作表.py v0.2.3
 
 自【漢字注音】工作表讀取各漢字單元的【漢字列】與【台語音標列】，
 依 env 名稱【SRT漢字標音】與【音節標音格式】將台語音標轉成【漢字標音】，
 再依斷句規則抄入【SRT漢字注音】工作表 Q 欄（漢字）與 R 欄（漢字標音），
 並自動填寫 A:E（編號／顯示時刻／隱藏時刻／持續時間／間距）。
+同一段漢字與標音另寫入 %USERPROFILE%\\_tmp\\_tmp.txt。
 工作表完成並存檔後，接續呼叫 b200 產出 SRT 字幕檔。b200 仍可單獨執行。
 
 【SRT漢字注音】自【SRT漢字注音【模版】】複製製作；若已存在則先刪除後重製。
@@ -30,12 +31,13 @@
  - 句首（及 . ! ? 之後）首字母大寫，並保留聲調符號。
  - 標點轉半形後緊接前一音節（至少 , . ? !）。
 
-Console 輸出：
+Console 輸出與純文字檔（%USERPROFILE%\\_tmp\\_tmp.txt）內容相同：
  - 預設每組三行：【漢字】、【漢字標音】、【空白行】。
  - --han_ji：只輸出漢字列（每列後接空白行）。
  - --lo_ma：只輸出羅馬字（漢字標音）列（每列後接空白行）。
 
 更新紀錄：
+ - v0.2.3 2026-12-17: 將 Console 同一段漢字與標音寫入 %USERPROFILE%\\_tmp\\_tmp.txt。
  - v0.2.2 2026-12-06: 工作表存檔後接續呼叫 b200 產出 SRT。b200 仍可單獨執行。
  - v0.2.1 2026-12-06: 【本調用調號】依【省略陰平與陰入調號】決定是否略去調號 1 與 4。
  - v0.2.0 2026-12-06: 依【音節標音格式】轉 R 欄；【連字號】非空白時，接在灰色漢字音節之後。
@@ -157,6 +159,7 @@ SENTENCE_END_PUNCTUATIONS = {".", "!", "?"}
 DEFAULT_TOTAL_LINES = 120
 DEFAULT_CHARS_PER_ROW = 15
 DEFAULT_OUTPUT_DIR = "output9"
+DEFAULT_TEXT_PATH = Path.home() / "_tmp" / "_tmp.txt"
 END_MARK = "φ"
 PERIOD_MARK = "。"
 NEWLINE_VALUES = {"\n", "\r", "\r\n", chr(10), chr(13)}
@@ -851,14 +854,32 @@ def resolve_console_mode(args) -> str:
     return "both"
 
 
-def print_sentences(sentences: list[tuple[str, str]], mode: str = "both"):
-    """依模式輸出句子：預設每組為漢字、漢字標音、空白行；可只輸出其一。"""
+def format_sentences(sentences: list[tuple[str, str]], mode: str = "both") -> str:
+    """依模式組成純文字：預設每組為漢字、漢字標音、空白行；可只輸出其一。"""
+    parts: list[str] = []
     for han_text, piau_text in sentences:
         if mode in ("both", "han_ji"):
-            print(han_text)
+            parts.append(han_text)
         if mode in ("both", "lo_ma"):
-            print(piau_text)
-        print()
+            parts.append(piau_text)
+        parts.append("")
+    if not parts:
+        return ""
+    return "\n".join(parts) + "\n"
+
+
+def print_sentences(sentences: list[tuple[str, str]], mode: str = "both"):
+    """依模式輸出句子：預設每組為漢字、漢字標音、空白行；可只輸出其一。"""
+    text = format_sentences(sentences, mode)
+    if text:
+        print(text, end="")
+
+
+def write_sentences_text(sentences: list[tuple[str, str]], mode: str, output_path: Path) -> Path:
+    """將與 Console 相同的漢字／標音文字寫入純文字檔。"""
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(format_sentences(sentences, mode), encoding="utf-8", newline="\n")
+    return output_path
 
 
 # =========================================================================
@@ -918,12 +939,14 @@ def process(wb, args) -> int:
         written = write_sentences(target_sheet, sentences)
         timing_rows = fill_timing_columns(target_sheet)
         target_sheet.activate()
+        text_path = write_sentences_text(sentences, console_mode, DEFAULT_TEXT_PATH)
 
         print("=" * 80)
         print_sentences(sentences, mode=console_mode)
         print("=" * 80)
         logging_process_step(f"已抄寫 {written} 列至【{TARGET_SHEET_NAME}】Q／R 欄。")
         logging_process_step(f"已同步填寫【{TARGET_SHEET_NAME}】A:E 共 {timing_rows} 列。")
+        logging_process_step(f"已將漢字與標音寫入：{text_path}")
         set_sheet_tab_color(target_sheet, TAB_COLOR_PLUM)
         logging_process_step(f"已將【{TARGET_SHEET_NAME}】索引標籤顏色設為梅紅色（#A02B93）。")
         return EXIT_CODE_SUCCESS
@@ -1005,7 +1028,7 @@ if __name__ == "__main__":
         epilog="""
 使用範例：
   python b000_抄寫到SRT漢字注音工作表.py
-      # 預設：每組輸出漢字、漢字標音、空白行
+      # 預設：每組輸出漢字、漢字標音、空白行，並寫入 %USERPROFILE%\\_tmp\\_tmp.txt
   python b000_抄寫到SRT漢字注音工作表.py --han_ji
       # Console 只輸出漢字列（每列後接空白行）
   python b000_抄寫到SRT漢字注音工作表.py --lo_ma

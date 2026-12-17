@@ -159,6 +159,7 @@ def _put_reading(
     note: str,
     source: str,
     wen_bai: str = "",
+    poj: str = "",
 ) -> None:
     """同來源、同台羅只保留先寫入者。
 
@@ -179,6 +180,7 @@ def _put_reading(
         "摘要說明": note,
         "資料來源": source,
         "文白": wen_bai if wen_bai in ("文", "白") else "",
+        "白話字": (poj or "").strip(),
     }
 
 
@@ -233,7 +235,10 @@ def readings_to_entries(
         for tai_lo, vals in kam.items():
             mode = ""
             meaning = ""
+            poj = ""
             if isinstance(vals, list):
+                if len(vals) >= 1:
+                    poj = str(vals[0] or "")
                 if len(vals) >= 2:
                     mode = str(vals[1] or "")
                 if len(vals) >= 3:
@@ -243,7 +248,7 @@ def readings_to_entries(
             freq = 0.8 if mode == "文" else 0.6
             note = f"甘字典{mode} {meaning}".strip()
             _put_reading(
-                bag, han_ji, tai_lo, freq, note, "甘字典", wen_bai=mode
+                bag, han_ji, tai_lo, freq, note, "甘字典", wen_bai=mode, poj=poj
             )
 
     kong = payload.get("kong_un") or {}
@@ -294,13 +299,16 @@ def format_grouped_reading_lines(
         if source != last_source:
             print(f"《{source}》：")
             last_source = source
-        tai_gi_im_piau, han_ji_piau_im = piau_im_options[idx]
-        wen_bai = str(entry.get("文白") or "").strip()
-        suffix = f"  【{wen_bai}】" if source == "甘字典" and wen_bai in ("文", "白") else ""
-        print(
-            f"  {idx + 1}. 台語音標：{tai_gi_im_piau:<8} "
-            f"漢字標音：[{han_ji_piau_im}]{suffix}"
-        )
+        tai_gi_im_piau, _han_ji_piau_im = piau_im_options[idx]
+        if source == "甘字典":
+            # 甘字典原始標音為白話字（POJ），直接列出供使用者複核台羅轉換是否正確
+            wen_bai = str(entry.get("文白") or "").strip()
+            suffix = f"  【{wen_bai}】" if wen_bai in ("文", "白") else ""
+            poj = str(entry.get("白話字") or "").strip()
+            print(f"  {idx + 1}. 台語音標：{tai_gi_im_piau:<8} 白話字：[{poj}]{suffix}")
+        else:
+            # 雅俗通、廣韻本就是數字調號的台羅拼音，無需再轉換
+            print(f"  {idx + 1}. 台語音標：{tai_gi_im_piau}")
 
 
 def han_ji_ca_piau_im_from_api(
