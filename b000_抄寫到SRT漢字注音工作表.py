@@ -1,11 +1,12 @@
-"""b000_抄寫到SRT漢字注音工作表.py v0.2.3
+"""b000_抄寫到SRT漢字注音工作表.py v0.2.6
 
 自【漢字注音】工作表讀取各漢字單元的【漢字列】與【台語音標列】，
 依 env 名稱【SRT漢字標音】與【音節標音格式】將台語音標轉成【漢字標音】，
 再依斷句規則抄入【SRT漢字注音】工作表 Q 欄（漢字）與 R 欄（漢字標音），
 並自動填寫 A:E（編號／顯示時刻／隱藏時刻／持續時間／間距）。
-同一段漢字與標音另寫入 %USERPROFILE%\\_tmp\\_tmp.txt。
-工作表完成並存檔後，接續呼叫 b200 產出 SRT 字幕檔。b200 仍可單獨執行。
+同一段漢字與標音另寫入 %USERPROFILE%\\_tmp\\{主檔名}.txt。
+主檔名與 Excel 自動存檔相同：【河洛{語音類型前二字}注音-{標音方法}】《{TITLE}》。
+工作表完成並存檔後，接續呼叫 b200，以同一主檔名產出 .srt。b200 仍可單獨執行。
 
 【SRT漢字注音】自【SRT漢字注音【模版】】複製製作；若已存在則先刪除後重製。
 程式結束前，將【SRT漢字注音】索引標籤顏色設為梅紅色（#A02B93）。
@@ -31,12 +32,16 @@
  - 句首（及 . ! ? 之後）首字母大寫，並保留聲調符號。
  - 標點轉半形後緊接前一音節（至少 , . ? !）。
 
-Console 輸出與純文字檔（%USERPROFILE%\\_tmp\\_tmp.txt）內容相同：
+Console 輸出與純文字檔內容相同。純文字檔與接續產出的 .srt
+都放在 %USERPROFILE%\\_tmp，主檔名與 Excel 自動存檔相同：
  - 預設每組三行：【漢字】、【漢字標音】、【空白行】。
  - --han_ji：只輸出漢字列（每列後接空白行）。
  - --lo_ma：只輸出羅馬字（漢字標音）列（每列後接空白行）。
 
 更新紀錄：
+ - v0.2.6 2026-12-19: Console 的 .txt／.srt 路徑改放在 === 分隔線下方，並以換行與內容隔開。
+ - v0.2.5 2026-12-19: Console 只留設定摘要、漢字標音與 SRT；其餘過程訊息改寫入 process_log.txt。
+ - v0.2.4 2026-12-18: .txt／.srt 仍寫入 %USERPROFILE%\\_tmp，主檔名改與 Excel 自動存檔相同。
  - v0.2.3 2026-12-17: 將 Console 同一段漢字與標音寫入 %USERPROFILE%\\_tmp\\_tmp.txt。
  - v0.2.2 2026-12-06: 工作表存檔後接續呼叫 b200 產出 SRT。b200 仍可單獨執行。
  - v0.2.1 2026-12-06: 【本調用調號】依【省略陰平與陰入調號】決定是否略去調號 1 與 4。
@@ -80,6 +85,7 @@ from mod_excel_access import (
 )
 from mod_logging import (
     init_logging,
+    logging_detail,
     logging_exc_error,
     logging_exception,
     logging_process_step,
@@ -159,7 +165,7 @@ SENTENCE_END_PUNCTUATIONS = {".", "!", "?"}
 DEFAULT_TOTAL_LINES = 120
 DEFAULT_CHARS_PER_ROW = 15
 DEFAULT_OUTPUT_DIR = "output9"
-DEFAULT_TEXT_PATH = Path.home() / "_tmp" / "_tmp.txt"
+DEFAULT_EXPORT_DIR = Path.home() / "_tmp"
 END_MARK = "φ"
 PERIOD_MARK = "。"
 NEWLINE_VALUES = {"\n", "\r", "\r\n", chr(10), chr(13)}
@@ -433,14 +439,14 @@ def load_srt_settings(wb) -> SrtPiauImSettings:
             omit_yin_ping_jip = resolve_omit_yin_ping_jip(get_named_setting(wb, OMIT_YIN_PING_JIP_NAME))
         else:
             omit_yin_ping_jip = True
-            logging_process_step(
+            logging_detail(
                 f"名稱【{OMIT_YIN_PING_JIP_NAME}】未設定，採預設：是（不標調號 1 與 4）。"
             )
 
     deprecated_defined = _setting_defined(wb, DEPRECATED_SANDHI_NAME)
     deprecated_value = get_named_setting(wb, DEPRECATED_SANDHI_NAME) if deprecated_defined else ""
     if not deprecated_defined:
-        logging_process_step(f"名稱【{DEPRECATED_SANDHI_NAME}】不存在（此名稱已棄用）。")
+        logging_detail(f"名稱【{DEPRECATED_SANDHI_NAME}】不存在（此名稱已棄用）。")
 
     return SrtPiauImSettings(
         piau_im_huat=piau_im_huat,
@@ -804,7 +810,7 @@ def write_sentences(sheet, sentences: list[tuple[str, str]]) -> int:
     sheet.range((OUTPUT_START_ROW, HAN_JI_OUT_COL), (end_row, PIAU_IM_OUT_COL)).value = sentences
     extra_rows = extend_rows_beyond_template(sheet, end_row)
     if extra_rows:
-        logging_process_step(
+        logging_detail(
             f"模板僅備 $4:${TEMPLATE_LAST_ROW}，已將 A4:T4 格式抄到第 {TEMPLATE_LAST_ROW + 1}–{end_row} 列，並補上 T 欄公式。"
         )
     return len(sentences)
@@ -829,20 +835,36 @@ def copy_target_sheet_from_template(wb):
     app.display_alerts = False
     try:
         if TARGET_SHEET_NAME in sheet_names:
-            logging_process_step(f"工作表【{TARGET_SHEET_NAME}】已存在，先刪除後自模版重新製作。")
+            logging_detail(f"工作表【{TARGET_SHEET_NAME}】已存在，先刪除後自模版重新製作。")
             wb.sheets[TARGET_SHEET_NAME].delete()
         template = wb.sheets[TEMPLATE_SHEET_NAME]
         target = template.copy(after=template, name=TARGET_SHEET_NAME)
     finally:
         app.display_alerts = previous_alerts
 
-    logging_process_step(f"已自【{TEMPLATE_SHEET_NAME}】複製製作【{TARGET_SHEET_NAME}】。")
+    logging_detail(f"已自【{TEMPLATE_SHEET_NAME}】複製製作【{TARGET_SHEET_NAME}】。")
     return target
 
 
 def set_sheet_tab_color(sheet, rgb: tuple[int, int, int]):
     """設定工作表索引標籤顏色。rgb 為 (紅, 綠, 藍)，各 0–255。"""
     sheet.api.Tab.Color = xw.utils.rgb_to_int(rgb)
+
+
+def omit_tone_console_label(wb) -> str:
+    """Console 摘要用：【省略陰平與陰入調號】顯示「是」或「否」。未設定時預設為是。"""
+    if not _setting_defined(wb, OMIT_YIN_PING_JIP_NAME):
+        return "是"
+    return "是" if resolve_omit_yin_ping_jip(get_named_setting(wb, OMIT_YIN_PING_JIP_NAME)) else "否"
+
+
+def hyphen_console_label(settings: SrtPiauImSettings) -> str:
+    """Console 摘要用的【連字號】短寫。"""
+    if not settings.use_sandhi_link:
+        return "（空白）"
+    if settings.link_mark == "":
+        return "無"
+    return f"【{settings.link_mark}】"
 
 
 def resolve_console_mode(args) -> str:
@@ -882,6 +904,22 @@ def write_sentences_text(sentences: list[tuple[str, str]], mode: str, output_pat
     return output_path
 
 
+def excel_auto_save_stem(wb) -> str:
+    """主檔名與 Excel 自動存檔相同：【河洛{語音類型前二字}注音-{標音方法}】《{TITLE}》。"""
+    from mod_程式 import Program
+
+    stem = Program.get_file_stem_from_env_wb(wb)
+    if stem is None or str(stem).strip() == "":
+        raise ValueError("無法依 env 的 TITLE、標音方法、語音類型產生主檔名。")
+    return str(stem).strip()
+
+
+def default_export_path(wb, suffix: str) -> Path:
+    """預設輸出至 %USERPROFILE%\\_tmp，主檔名與 Excel 自動存檔相同。"""
+    suffix = suffix if suffix.startswith(".") else f".{suffix}"
+    return DEFAULT_EXPORT_DIR / f"{excel_auto_save_stem(wb)}{suffix}"
+
+
 # =========================================================================
 # 本程式主要處理作業程序
 # =========================================================================
@@ -916,17 +954,16 @@ def process(wb, args) -> int:
         logging_process_step(f"來源工作表：{source_sheet.name}")
         logging_process_step(f"目標工作表：{target_sheet.name}")
         logging_process_step(f"【{PIAU_IM_HUAT_NAME}】：{settings.piau_im_huat}")
+        logging_process_step(f"【{OMIT_YIN_PING_JIP_NAME}】：{omit_tone_console_label(wb)}")
         logging_process_step(f"【{SYLLABLE_FORMAT_NAME}】：{settings.syllable_format}")
-        if settings.syllable_format == TONE_NUMBER_FORMAT:
-            omit_msg = "是（不標調號 1 與 4）" if settings.omit_yin_ping_jip else "否（調號 1 與 4 照標）"
-            logging_process_step(f"【{OMIT_YIN_PING_JIP_NAME}】：{omit_msg}")
-        logging_process_step(f"【{HYPHEN_NAME}】：{link_msg}")
+        logging_process_step(f"【{HYPHEN_NAME}】：{hyphen_console_label(settings)}")
         deprecated_shown = settings.deprecated_value or "（空白）"
-        logging_process_step(
+        logging_detail(f"【{HYPHEN_NAME}】：{link_msg}")
+        logging_detail(
             f"【{DEPRECATED_SANDHI_NAME}】：{deprecated_shown}（已棄用，不影響【{SYLLABLE_FORMAT_NAME}】）"
         )
-        logging_process_step(f"掃描範圍：漢字列 {start_col}–{end_col} 欄，共 {total_lines} 行")
-        logging_process_step(f"Console 輸出：{console_mode}")
+        logging_detail(f"掃描範圍：漢字列 {start_col}–{end_col} 欄，共 {total_lines} 行")
+        logging_detail(f"Console 輸出：{console_mode}")
 
         source_sheet.activate()
         source_cells = collect_source_cells(source_sheet, total_lines, start_col, end_col)
@@ -937,18 +974,21 @@ def process(wb, args) -> int:
             use_sandhi_link=settings.use_sandhi_link,
         )
         written = write_sentences(target_sheet, sentences)
-        timing_rows = fill_timing_columns(target_sheet)
+        timing_rows = fill_timing_columns(target_sheet, console=False)
         target_sheet.activate()
-        text_path = write_sentences_text(sentences, console_mode, DEFAULT_TEXT_PATH)
+        text_path = write_sentences_text(sentences, console_mode, default_export_path(wb, ".txt"))
 
         print("=" * 80)
-        print_sentences(sentences, mode=console_mode)
-        print("=" * 80)
-        logging_process_step(f"已抄寫 {written} 列至【{TARGET_SHEET_NAME}】Q／R 欄。")
-        logging_process_step(f"已同步填寫【{TARGET_SHEET_NAME}】A:E 共 {timing_rows} 列。")
-        logging_process_step(f"已將漢字與標音寫入：{text_path}")
+        logging_process_step(f"輸出漢字與標音至：{text_path}")
+        print()
+        console_text = format_sentences(sentences, mode=console_mode).rstrip("\n")
+        if console_text:
+            print(console_text)
+        logging_detail(f"已抄寫 {written} 列至【{TARGET_SHEET_NAME}】Q／R 欄。")
+        logging_detail(f"已同步填寫【{TARGET_SHEET_NAME}】A:E 共 {timing_rows} 列。")
+        logging_detail(f"已將漢字與標音寫入：{text_path}")
         set_sheet_tab_color(target_sheet, TAB_COLOR_PLUM)
-        logging_process_step(f"已將【{TARGET_SHEET_NAME}】索引標籤顏色設為梅紅色（#A02B93）。")
+        logging_detail(f"已將【{TARGET_SHEET_NAME}】索引標籤顏色設為梅紅色（#A02B93）。")
         return EXIT_CODE_SUCCESS
 
     except Exception as e:
@@ -992,7 +1032,7 @@ def main(args) -> int:
 
     try:
         wb.save()
-        logging_process_step(f"已儲存檔案：{wb.fullname}")
+        logging_detail(f"已儲存檔案：{wb.fullname}")
     except Exception as e:
         logging_exception(msg="儲存檔案失敗！", error=e)
         return EXIT_CODE_SAVE_FAILURE
@@ -1002,9 +1042,10 @@ def main(args) -> int:
 
         from b200_製作字幕檔 import process as export_srt
 
-        srt_args = argparse.Namespace(sheet=None, output=None, file=None)
-        logging_process_step("接續執行 b200，產出 SRT 字幕檔。")
-        srt_code = export_srt(wb, srt_args)
+        srt_path = default_export_path(wb, ".srt")
+        srt_args = argparse.Namespace(sheet=None, output=str(srt_path), file=None)
+        logging_detail(f"接續執行 b200，產出 SRT 字幕檔：{srt_path}")
+        srt_code = export_srt(wb, srt_args, console_detail=False)
     except Exception as e:
         logging_exception(msg="執行 b200 製作字幕檔時發生例外！", error=e)
         return EXIT_CODE_PROCESS_FAILURE
@@ -1013,7 +1054,6 @@ def main(args) -> int:
         logging_exc_error(msg=f"b200 製作字幕檔失敗，返回碼：{srt_code}", error=None)
         return srt_code
 
-    print("\n")
     print("=" * 80)
     logging_process_step(f"《========== 程式終止執行：{program_name} ==========》")
     return EXIT_CODE_SUCCESS
@@ -1028,7 +1068,9 @@ if __name__ == "__main__":
         epilog="""
 使用範例：
   python b000_抄寫到SRT漢字注音工作表.py
-      # 預設：每組輸出漢字、漢字標音、空白行，並寫入 %USERPROFILE%\\_tmp\\_tmp.txt
+      # 預設：每組輸出漢字、漢字標音、空白行。
+      # .txt／.srt 寫入 %USERPROFILE%\\_tmp，主檔名與 Excel 自動存檔相同
+      # （【河洛{語音類型前二字}注音-{標音方法}】《{TITLE}》）
   python b000_抄寫到SRT漢字注音工作表.py --han_ji
       # Console 只輸出漢字列（每列後接空白行）
   python b000_抄寫到SRT漢字注音工作表.py --lo_ma

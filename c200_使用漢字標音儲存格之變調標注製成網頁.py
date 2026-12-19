@@ -1,5 +1,5 @@
 """
-c200_使用漢字標音儲存格之變調標注製成網頁.py v0.2.2
+c200_使用漢字標音儲存格之變調標注製成網頁.py v0.2.3
 
 類似 a400：依工作表製成帶 Ruby 的網頁。
 資料來源為 c100 做好的【漢字注音【標變調】】，本程式不改工作表上的標音。
@@ -13,6 +13,7 @@ c200_使用漢字標音儲存格之變調標注製成網頁.py v0.2.2
 頁面 meta【使用變調標音格式】留空，避免切換器在載入時覆寫已寫好的 <rt>。
 
 更新紀錄：
+- v0.2.3 2026-12-19: 輸出檔名改為《題名》【語音類型】上邊標音變調標注＋右邊標音.html。
 - v0.2.2 2026-12-13: 改讀 c100 製作的【漢字注音【標變調】】。
 - v0.2.1 2026-12-11: 內文掃描改以 φ 為結束條件，避免長文超出【每頁總列數】時被截斷。
 - v0.2.0 2026-12-06: 改讀【漢字注音【標變調模版】】；Ruby 逐字標音，不加連字號。
@@ -414,6 +415,19 @@ def _build_head_extra(wb, piau_im_huat: str) -> str:
     return "\n    ".join(meta_list)
 
 
+def build_output_filename(
+    title: str,
+    ue_im_lui_piat: str,
+    siong_pinn_piau_im: str,
+    zian_pinn_piau_im: str,
+    fallback_siong: str = "",
+) -> str:
+    """輸出檔名：《題名》【語音類型】上邊標音變調標注＋右邊標音.html。"""
+    siong = _clean_named_value(siong_pinn_piau_im) or _clean_named_value(fallback_siong)
+    zian = _clean_named_value(zian_pinn_piau_im) or HONG_IM_HU_HO
+    return f"《{title}》【{ue_im_lui_piat}】{siong}變調標注＋{zian}.html"
+
+
 def process(wb, args) -> int:
     logging_process_step("<=========== 作業開始！==========>")
     try:
@@ -438,7 +452,13 @@ def process(wb, args) -> int:
         title = _clean_named_value(program.title)
         ue_im_lui_piat = _clean_named_value(program.ue_im_lui_piat)
         piau_im_huat = _clean_named_value(program.piau_im_huat) or "變調標注"
-        output_file = f"《{title}》【{ue_im_lui_piat}】{piau_im_huat}變調標注＋方音符號.html"
+        output_file = build_output_filename(
+            title,
+            ue_im_lui_piat,
+            program.siong_pinn_piau_im,
+            program.zian_pinn_piau_im,
+            fallback_siong=piau_im_huat,
+        )
         output_path = os.path.join("docs", output_file)
         os.makedirs("docs", exist_ok=True)
 

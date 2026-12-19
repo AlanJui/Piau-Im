@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, time
 
-from mod_logging import logging_process_step
+from mod_logging import logging_detail, logging_process_step
 
 INDEX_COL = 1  # A 欄：編號
 SHOW_COL = 2  # B 欄：顯示時刻
@@ -131,8 +131,9 @@ def fill_timing_columns(
     sheet,
     start_row: int = START_ROW,
     han_ji_col: int = HAN_JI_COL,
+    console: bool = True,
 ) -> int:
-    """依 Q 欄漢字列自動填寫 A:E；回傳填寫列數。"""
+    """依 Q 欄漢字列自動填寫 A:E；回傳填寫列數。console 為 False 時，完成訊息只寫入日誌。"""
     row_count = count_han_ji_rows(sheet, start_row=start_row, han_ji_col=han_ji_col)
     if row_count <= 0:
         clear_timing_rows_after(sheet, start_row - 1, start_row=start_row)
@@ -193,5 +194,9 @@ def fill_timing_columns(
         sheet.range((row, HIDE_COL)).value = ms_to_srt_time(hide_ms)
 
     clear_timing_rows_after(sheet, end_row, start_row=start_row)
-    logging_process_step(f"已自動填寫 A{start_row}:E{end_row}（共 {row_count} 列）。")
+    fill_msg = f"已自動填寫 A{start_row}:E{end_row}（共 {row_count} 列）。"
+    if console:
+        logging_process_step(fill_msg)
+    else:
+        logging_detail(fill_msg)
     return row_count

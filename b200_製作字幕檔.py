@@ -1,4 +1,4 @@
-"""b200_製作字幕檔.py v0.2.5
+"""b200_製作字幕檔.py v0.2.6
 
 自【SRT漢字注音】工作表第 4 列起，依 Q 欄漢字列自動填寫 A:E，再讀取：
  - A 欄：編號
@@ -20,6 +20,7 @@ SRT 區塊格式：
   {漢字標音}
 
 更新紀錄：
+ - v0.2.6 2026-12-19: 由 b000 接續呼叫時，過程訊息只寫入日誌；Console 只顯示字幕與輸出路徑。
  - v0.2.5 2026-12-06: 可單獨執行；b000 存檔後也會呼叫本程式。R 欄沿用 b000 已寫入的漢字標音。
  - v0.2.3 2026-03-02: A:E 填寫改呼叫共用模組 mod_srt_timing。
  - v0.2.2 2026-03-02: 匯出前依 Q 欄自動填寫 A:E（編號／顯示／隱藏／持續／間距）。
@@ -39,6 +40,7 @@ import xlwings as xw
 
 from mod_logging import (
     init_logging,
+    logging_detail,
     logging_exc_error,
     logging_exception,
     logging_process_step,
@@ -205,24 +207,29 @@ def write_srt_file(blocks: list[str], output_path: Path) -> Path:
     return output_path
 
 
-def process(wb, args) -> int:
-    """自【SRT漢字注音】組裝 SRT 並輸出文字檔。"""
-    logging_process_step("<=========== 作業開始！==========>")
+def process(wb, args, console_detail: bool = True) -> int:
+    """自【SRT漢字注音】組裝 SRT 並輸出文字檔。
+
+    console_detail 為 False 時（由 b000 接續呼叫），過程訊息只寫入日誌；
+    Console 在 === 下方先顯示輸出路徑，再顯示字幕內容。
+    """
+    detail = logging_process_step if console_detail else logging_detail
+    detail("<=========== 作業開始！==========>")
 
     try:
         sheet = resolve_srt_sheet(wb, getattr(args, "sheet", None))
         output_path = resolve_srt_output_path(getattr(args, "output", None))
 
-        logging_process_step(f"活頁簿：{wb.fullname}")
-        logging_process_step(f"工作表：{sheet.name}")
-        logging_process_step(
+        detail(f"活頁簿：{wb.fullname}")
+        detail(f"工作表：{sheet.name}")
+        detail(
             "來源欄：A 編號／B 顯示時刻／C 隱藏時刻／"
             f"Q 漢字／R 漢字標音（自第 {START_ROW} 列起；R 欄沿用 b000 已寫入的標音）"
         )
-        logging_process_step(f"輸出檔：{output_path}")
+        detail(f"輸出檔：{output_path}")
 
         sheet.activate()
-        fill_timing_columns(sheet)
+        fill_timing_columns(sheet, console=console_detail)
         blocks = collect_srt_blocks(sheet)
         if not blocks:
             raise ValueError(f"【{sheet.name}】工作表 Q 欄自 Q{START_ROW} 起沒有可匯出的漢字內容。")
@@ -231,9 +238,13 @@ def process(wb, args) -> int:
         content = output_path.read_text(encoding="utf-8")
 
         print("=" * 80)
-        print(content, end="")
-        print("=" * 80)
-        logging_process_step(f"已輸出 {len(blocks)} 則字幕至：{output_path}")
+        if console_detail:
+            print(content, end="")
+            print("=" * 80)
+            logging_process_step(f"已輸出 {len(blocks)} 則字幕至：{output_path}")
+        else:
+            logging_process_step(f"輸出 {len(blocks)} 則字幕至：{output_path}")
+            print(content, end="")
         return EXIT_CODE_SUCCESS
 
     except Exception as e:
