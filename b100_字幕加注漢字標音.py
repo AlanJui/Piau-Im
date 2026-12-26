@@ -27,7 +27,6 @@ from pathlib import Path
 
 from b000_抄寫到SRT漢字注音工作表 import (
     DEFAULT_CHARS_PER_ROW,
-    DEFAULT_TOTAL_LINES,
     HanJiPiauImConverter,
     _int_named_value,
     _named_text,
@@ -68,7 +67,6 @@ def build_console_sentences(wb):
     with contextlib.redirect_stdout(io.StringIO()) as captured:
         source_sheet = resolve_source_sheet(wb)
         settings = load_srt_settings(wb)
-        total_lines = _int_named_value(wb, "每頁總列數", DEFAULT_TOTAL_LINES)
         chars_per_row = _int_named_value(wb, "每列總字數", DEFAULT_CHARS_PER_ROW)
         start_col = START_COL
         end_col = min(START_COL + chars_per_row - 1, END_COL)
@@ -80,7 +78,7 @@ def build_console_sentences(wb):
             omit_yin_ping_jip=settings.omit_yin_ping_jip,
         )
         source_sheet.activate()
-        source_cells = collect_source_cells(source_sheet, total_lines, start_col, end_col)
+        source_cells = collect_source_cells(source_sheet, start_col, end_col)
         sentences = build_sentences(
             source_cells,
             converter,

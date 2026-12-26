@@ -434,8 +434,8 @@ def mark_sandhi_cells(target, source_cells):
         target.range((cell["han_ji_row"], cell["col"])).color = BIAN_TIAU_FILL_COLOR
 
 
-def fill_bian_tiau_annotations(wb, target, clear_through_row: int) -> tuple[int, int]:
-    """依灰底，把目標表的【漢字標音】寫成變調標準格式。回傳（寫入字數, 其中變調字數）。"""
+def fill_bian_tiau_annotations(wb) -> tuple[int, int]:
+    """讀完來源文章後重製目標表並寫入變調標音。回傳（寫入字數, 其中變調字數）。"""
     from b000_抄寫到SRT漢字注音工作表 import HanJiPiauImConverter, collect_source_cells
 
     piau_im_huat = _named_text(wb, "標音方法")
@@ -452,7 +452,8 @@ def fill_bian_tiau_annotations(wb, target, clear_through_row: int) -> tuple[int,
         SYLLABLE_FORMAT,
     )
     source = wb.sheets[SOURCE_SHEET_NAME]
-    source_cells = collect_source_cells(source, total_lines, START_COL, end_col)
+    source_cells = collect_source_cells(source, START_COL, end_col)
+    target, clear_through_row = copy_bian_tiau_sheet(wb)
     page_last_row = START_ROW_NO + total_lines * ROWS_PER_LINE - 1
     clear_hanji_fills(target, max(clear_through_row, page_last_row), END_COL)
     mark_sandhi_cells(target, source_cells)
@@ -475,6 +476,7 @@ def fill_bian_tiau_annotations(wb, target, clear_through_row: int) -> tuple[int,
             sandhi_count += 1
     logging_process_step(f"【標音方法】：{piau_im_huat}")
     logging_process_step(f"【音節標音格式】：{SYLLABLE_FORMAT}")
+    target.activate()
     return written, sandhi_count
 
 
@@ -485,9 +487,7 @@ def process(wb, args) -> int:
     _ = args
 
     try:
-        target, clear_through_row = copy_bian_tiau_sheet(wb)
-        written, sandhi_count = fill_bian_tiau_annotations(wb, target, clear_through_row)
-        target.activate()
+        written, sandhi_count = fill_bian_tiau_annotations(wb)
         logging_process_step(
             f"已完成【{sheet_name}】：寫入 {written} 個漢字標音，其中 {sandhi_count} 個為變調（灰底）。"
         )

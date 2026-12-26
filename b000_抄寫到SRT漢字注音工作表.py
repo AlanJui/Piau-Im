@@ -1,4 +1,4 @@
-"""b000_抄寫到SRT漢字注音工作表.py v0.2.6
+"""b000_抄寫到SRT漢字注音工作表.py v0.2.7
 
 自【漢字注音】工作表讀取各漢字單元的【漢字列】與【台語音標列】，
 依 env 名稱【SRT漢字標音】與【音節標音格式】將台語音標轉成【漢字標音】，
@@ -39,6 +39,7 @@ Console 輸出與純文字檔內容相同。純文字檔與接續產出的 .srt
  - --lo_ma：只輸出羅馬字（漢字標音）列（每列後接空白行）。
 
 更新紀錄：
+ - v0.2.7 2026-12-26: 空白列不再中止掃描，以漢字儲存格的 φ 為文章終點。
  - v0.2.6 2026-12-19: Console 的 .txt／.srt 路徑改放在 === 分隔線下方，並以換行與內容隔開。
  - v0.2.5 2026-12-19: Console 只留設定摘要、漢字標音與 SRT；其餘過程訊息改寫入 process_log.txt。
  - v0.2.4 2026-12-18: .txt／.srt 仍寫入 %USERPROFILE%\\_tmp，主檔名改與 Excel 自動存檔相同。
@@ -625,36 +626,30 @@ def cell_text(value) -> str:
     return str(value)
 
 
-def collect_source_cells(sheet, total_lines: int, start_col: int, end_col: int) -> list[dict]:
+def collect_source_cells(sheet, start_col: int, end_col: int) -> list[dict]:
     """依漢字行列掃描來源儲存格（含公式，供偵測 CHAR(10)）。
 
-    以 φ 為文章結束；若【每頁總列數】小於實際文長，會繼續往後掃到終止符或空白列。
+    空白列不會結束文章；掃完使用範圍仍未找到 φ 時回報錯誤。
     """
     cells: list[dict] = []
     chars_per_row = end_col - start_col + 1
-    scan_limit = max(int(total_lines or 0), DEFAULT_TOTAL_LINES)
+    first_han_ji_row = START_ROW_NO + HAN_JI_OFFSET
+    last_row = sheet.used_range.last_cell.row
 
-    for line_no in range(1, scan_limit + 1):
-        base_row = START_ROW_NO + (line_no - 1) * ROWS_PER_LINE
-        han_ji_row = base_row + HAN_JI_OFFSET
-        tai_gi_row = base_row + TAI_GI_IM_PIAU_OFFSET
+    for line_no, han_ji_row in enumerate(range(first_han_ji_row, last_row + 1, ROWS_PER_LINE), start=1):
+        tai_gi_row = han_ji_row - HAN_JI_OFFSET + TAI_GI_IM_PIAU_OFFSET
         han_range = sheet.range((han_ji_row, start_col), (han_ji_row, end_col))
         tai_gi_range = sheet.range((tai_gi_row, start_col), (tai_gi_row, end_col))
         han_values = _as_row_values(han_range.value, chars_per_row)
         han_formulas = _as_row_values(han_range.formula, chars_per_row)
         tai_gi_values = _as_row_values(tai_gi_range.value, chars_per_row)
 
-        row_has_content = False
-        found_end = False
         for offset, col in enumerate(range(start_col, end_col + 1)):
             han_ji = han_values[offset] if offset < len(han_values) else None
             sandhi = False
-            text = cell_text(han_ji).strip()
-            if text:
-                row_has_content = True
+            found_end = is_end_mark(han_ji)
+            if not found_end and cell_text(han_ji).strip():
                 sandhi = is_sandhi_fill(sheet.range((han_ji_row, col)).color)
-            if is_end_mark(han_ji):
-                found_end = True
             cells.append(
                 {
                     "line_no": line_no,
@@ -667,13 +662,9 @@ def collect_source_cells(sheet, total_lines: int, start_col: int, end_col: int) 
                 }
             )
             if found_end:
-                break
+                return cells
 
-        if found_end:
-            break
-        if not row_has_content:
-            break
-    return cells
+    raise ValueError(f"【{sheet.name}】的漢字儲存格找不到文章終止符號【{END_MARK}】。")
 
 
 def build_sentences(
@@ -930,12 +921,12 @@ def process(wb, args) -> int:
     try:
         source_sheet = resolve_source_sheet(wb)
         settings = load_srt_settings(wb)
-        target_sheet = copy_target_sheet_from_template(wb)
 
-        total_lines = _int_named_value(wb, "每頁總列數", DEFAULT_TOTAL_LINES)
         chars_per_row = _int_named_value(wb, "每列總字數", DEFAULT_CHARS_PER_ROW)
         start_col = START_COL
         end_col = min(START_COL + chars_per_row - 1, END_COL)
+        source_cells = collect_source_cells(source_sheet, start_col, end_col)
+        target_sheet = copy_target_sheet_from_template(wb)
         han_ji_khoo = _named_text(wb, "漢字庫", "河洛話") or "河洛話"
         converter = HanJiPiauImConverter(
             PiauIm(han_ji_khoo=han_ji_khoo),
@@ -962,11 +953,10 @@ def process(wb, args) -> int:
         logging_detail(
             f"【{DEPRECATED_SANDHI_NAME}】：{deprecated_shown}（已棄用，不影響【{SYLLABLE_FORMAT_NAME}】）"
         )
-        logging_detail(f"掃描範圍：漢字列 {start_col}–{end_col} 欄，共 {total_lines} 行")
+        logging_detail(f"掃描範圍：漢字列 {start_col}–{end_col} 欄，共 {source_cells[-1]['line_no']} 行（掃至 {END_MARK}）")
         logging_detail(f"Console 輸出：{console_mode}")
 
         source_sheet.activate()
-        source_cells = collect_source_cells(source_sheet, total_lines, start_col, end_col)
         sentences = build_sentences(
             source_cells,
             converter,
