@@ -1,7 +1,9 @@
 """
-a100_作業中活頁檔填入漢字.py V0.2.17
+a100_作業中活頁檔填入漢字.py V0.2.18
 功能：將漢字純文字檔中的漢字，填入 Excel 活頁簿中的【漢字注音】工作表，並自動查找台語音標與漢字標音。
 更新紀錄：
+ v0.2.18 2026-12-27:
+  - 填入漢字前先比對《選音規則》，自動標音時依規則選取讀音。
  v0.2.17 2026-12-13:
   - 抄入漢字之前，先讀全域名稱【每頁總列數】，依該值重置【漢字注音】。
     名稱所指列數之下，若還有舊漢字或漢字灰底，那些行一併清掉。
@@ -77,6 +79,7 @@ from mod_logging import (
 )
 from mod_帶調符音標 import read_text_with_han_ji
 from mod_標音 import is_han_ji
+from mod_選音規則 import apply_selection_rule, bind_a100, load_rules, prepare_a100
 from mod_程式 import ExcelCell, Program
 
 # =========================================================================
@@ -456,10 +459,14 @@ def _fill_han_ji_into_sheet(
     text_file_name: str = "_tmp_p1_han_ji.txt",
     sheet_name: str = "漢字注音",
     target: str = "V3",
+    processor=None,
 ) -> int:
     """填入【漢字】到指定工作表"""
     # 讀取漢字檔，並填入 Excel
     text_with_han_ji = read_text_with_han_ji(filename=text_file_name)
+    # 填入漢字儲存格之前，先比對全文與《選音規則》
+    if processor is not None:
+        prepare_a100(processor, wb, "".join(f"{line}\n" for line in text_with_han_ji))
     text_with_han_ji = fill_in_han_ji(
         wb, text_with_han_ji, sheet_name=sheet_name, start_row=program.han_ji_start_row
     )
@@ -474,6 +481,8 @@ def _fill_han_ji_into_sheet(
         han_ji_list.append("\n")
     # 將漢字檔已讀取之內容，填入【漢字注音】工作表之【V3】儲存格
     wb.sheets[sheet_name].range(target).value = "".join(han_ji_list)
+    if processor is not None:
+        bind_a100(processor, wb.sheets[sheet_name])
 
     # 將文件標題提取並寫入 env 表 TITLE 名稱格
     extract_and_set_title(wb, text_file_name)
@@ -527,6 +536,12 @@ class CellProcessor(ExcelCell):
             new_piau_im_ji_khoo_sheet=new_piau_im_ji_khoo_sheet,
             new_khuat_ji_piau_sheet=new_khuat_ji_piau_sheet,
         )
+
+    def _process_han_ji(self, cell, show_all_options: bool = False):
+        """自動標音時，優先套用《選音規則》，未命中則查字典。"""
+        if not show_all_options and apply_selection_rule(self, cell):
+            return
+        return super()._process_han_ji(cell, show_all_options=show_all_options)
 
     def _process_cell(
         self,
@@ -727,6 +742,8 @@ def process(wb, args) -> int:
     try:
         # 初始化 process config
         program = Program(wb, args, hanji_piau_im_sheet_name="漢字注音")
+        # 清除舊資料前，先確認《選音規則》格式正確
+        load_rules(wb, program.ue_im_lui_piat)
 
         # 預設 --new：先移除三張字庫工作表再建立。
         # --update：略過移除，沿用作用活頁簿中既有的工作表。
@@ -827,6 +844,7 @@ def process(wb, args) -> int:
             text_file_name=text_file_name,
             sheet_name="漢字注音",
             target="V3",
+            processor=xls_cell,
         )
     except Exception as e:
         logging_exc_error(msg="將【漢字】填入【漢字注音】工作表異常！", error=e)

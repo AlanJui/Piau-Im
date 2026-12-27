@@ -1,4 +1,4 @@
-"""a200_查找及填入漢字標音.py v0.2.8
+"""a200_查找及填入漢字標音.py v0.2.9
 
 將【漢字注音】工作表中的【漢字】欄位，依據【人工標音】或【台語音標】查找
 【台語音標】，並填入【台語音標】儲存格及【漢字標音】儲存格。
@@ -7,6 +7,8 @@
 變調灰底；標音重算結束前，再把複本上的灰底塗回【漢字注音】。
 
 更新紀錄：
+ - v0.2.9 2026-12-27:
+    查音前以 V3 全文比對《選音規則》，自動標音時依規則選取讀音。
  - v0.2.8 2026-12-13:
     加入 --pian-tiau。重算【漢字標音】時，【漢字】儲存格的變調灰底先寄存在
     【漢字注音【複本】】，結束前塗回，避免重置樣式把灰底清成無塗色。
@@ -36,6 +38,7 @@ from mod_logging import (
     logging_warning,  # noqa: F401
 )
 from mod_程式 import ExcelCell, Program
+from mod_選音規則 import apply_selection_rule, load_rules, prepare_a200
 
 # =========================================================================
 # 常數定義
@@ -101,6 +104,12 @@ class CellProcessor(ExcelCell):
             new_piau_im_ji_khoo_sheet=new_piau_im_ji_khoo_sheet,
             new_khuat_ji_piau_sheet=new_khuat_ji_piau_sheet,
         )
+
+    def _process_han_ji(self, cell, show_all_options: bool = False):
+        """自動標音時，優先套用《選音規則》，未命中則查字典。"""
+        if not show_all_options and apply_selection_rule(self, cell):
+            return
+        return super()._process_han_ji(cell, show_all_options=show_all_options)
 
     def _process_sheet(self, sheet):
         """處理整個工作表"""
@@ -257,6 +266,8 @@ def process(wb, args) -> int:
         # 初始化 process config
         # --------------------------------------------------------------------------
         program = Program(wb, args, hanji_piau_im_sheet_name=HAN_JI_SHEET_NAME)
+        # 重建字庫前，先確認《選音規則》格式正確
+        load_rules(wb, program.ue_im_lui_piat)
 
         # 建立儲存格處理器
         if args.new:
@@ -280,6 +291,9 @@ def process(wb, args) -> int:
         # 處理工作表
         sheet = wb.sheets[sheet_name]
         sheet.activate()
+
+        # 逐格查音前，以 V3 全文重新比對《選音規則》
+        prepare_a200(xls_cell, wb, sheet)
 
         # 處理整張工作表的各個儲存格
         xls_cell._process_sheet(sheet=sheet)

@@ -20,6 +20,7 @@ mod_程式.py V0.2.22
 - v0.2.20 2026-10-31: 另存新檔若目標就是目前開啟的活頁簿，改為直接儲存，避免 Excel SaveAs 失敗。
 - v0.2.21 2026-11-09: 相對的【OUTPUT_PATH】改接在專案根目錄下。活頁簿在專案根目錄時，不再存到上一層的 output 目錄。
 - v0.2.22 2026-12-07: 讀取範圍名稱改走活頁簿範圍。同名的工作表區域名稱若指到已關閉的活頁簿，不再讓 Program 初始化失敗。
+- v0.2.23 2026-12-27: 修正【人工標音】為【=】、且漢字尚未收入【人工標音字庫】時，改用【標音字庫】後未回傳【漢字標音】而中止的問題。
 """
 
 # =========================================================================
@@ -691,7 +692,7 @@ class ExcelCell:
 
         return tai_gi_im_piau, han_ji_piau_im
 
-    def _jin_kang_piau_im_bue_iong_kue(self, cell):
+    def _jin_kang_piau_im_bue_iong_kue(self, cell) -> Tuple[str, str]:
         """人工標音未用過
 
         在【人工標音字庫】工作表，查找【漢字】的【台語音標】
@@ -734,7 +735,7 @@ class ExcelCell:
                 hau_ziann_im_piau="N/A",
                 coordinates=(row, col),
             )
-            row_no_piau_im_ji_khoo = self.piau_im_ji_khoo_dict.get_entry_by_han_ji_and_coordinate(
+            row_no_piau_im_ji_khoo = self.piau_im_ji_khoo_dict.get_row_by_han_ji_and_coordinate(
                 han_ji=han_ji,
                 coordinate=(row, col),
             )
@@ -774,9 +775,10 @@ class ExcelCell:
         # 查檢及確認【引用人工標音】作業確實可行
         # =========================================================================================================
         tai_gi_im_piau = self.jin_kang_piau_im_ji_khoo_dict.get_tai_gi_im_piau_by_han_ji(han_ji=han_ji)
+        han_ji_piau_im = ""
         if not tai_gi_im_piau:  # 在【人工標音字庫】找不到對映的【台語音標】
-            # 漢字未曾以【人工標音】校正過
-            self._jin_kang_piau_im_bue_iong_kue(cell=cell)
+            # 漢字未曾以【人工標音】校正過，改自【標音字庫】查找並回傳其標音
+            tai_gi_im_piau, han_ji_piau_im = self._jin_kang_piau_im_bue_iong_kue(cell=cell)
         else:  # 在【人工標音字庫】找到對映的【台語音標】
             # 依指定之【標音方法】，將【台語音標】轉換成【漢字標音】
             han_ji_piau_im = tlpa_tng_han_ji_piau_im(
