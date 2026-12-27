@@ -259,11 +259,13 @@ class TestSelectionRules(unittest.TestCase):
         def named(wb, name):
             return SimpleNamespace(refers_to_range=SimpleNamespace(value=names[name]))
 
-        with patch.object(a399, "workbook_name", side_effect=named), contextlib.redirect_stdout(io.StringIO()):
+        output = io.StringIO()
+        with patch.object(a399, "workbook_name", side_effect=named), contextlib.redirect_stdout(output):
             self.assertEqual(a399.process(book), 0)
-        exported = (Path(self.temp.name) / "book.txt").read_text(encoding="utf-8")
-        self.assertEqual(sheet.range("V3").value, exported)
-        self.assertEqual(exported, "行伍。\n行樂\n")
+        self.assertEqual(sheet.range("V3").value, "行伍。\n行樂\n")
+        self.assertIn("【V3】儲存格將填入的內容", output.getvalue())
+        self.assertIn("行伍。\n行樂\n", output.getvalue())
+        self.assertFalse((Path(self.temp.name) / "book.txt").exists())
 
 
 if __name__ == "__main__":

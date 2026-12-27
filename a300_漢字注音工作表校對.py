@@ -90,6 +90,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 # 載入第三方套件
 import xlwings as xw
@@ -187,8 +188,10 @@ except ImportError as e:
     HAS_A260 = False
     print(f"警告：無法載入 a260 模組：{e}")
 
+from mod_excel_access import workbook_name
 from mod_window_focus import activate_console_window, capture_console_hwnd
 from mod_程式 import ExcelCell, Program
+from mod_選音規則 import prepare_a200
 
 # =========================================================================
 # 常數定義
@@ -710,6 +713,34 @@ class NavigationController:
             except Exception as e:
                 logging.warning(f"無法取得視窗句柄：{e}")
 
+    def load_selection_rule_records(self):
+        """啟動時比對 V3 全文與《選音規則》，建立本次校對使用的查核紀錄。"""
+        self.selection_rule_records = {}
+        try:
+            chars_per_row = int(workbook_name(self.wb, "每列總字數").refers_to_range.value)
+            program = SimpleNamespace(
+                ue_im_lui_piat=workbook_name(self.wb, "語音類型").refers_to_range.value,
+                han_ji_start_row=START_ROW,
+                ROWS_PER_LINE=ROWS_PER_LINE,
+                start_col=START_COL,
+                end_col=START_COL + chars_per_row - 1,
+            )
+            holder = SimpleNamespace(program=program)
+            prepare_a200(holder, self.wb, self.wb.sheets[SHEET_NAME])
+            self.selection_rule_records = holder.selection_rule_records
+        except Exception as e:
+            self.selection_rule_records = {}
+            logging.warning(f"無法建立《選音規則查核紀錄》：{e}")
+            print(f"⚠️ 無法建立《選音規則查核紀錄》，將繼續校對：{e}")
+            return
+        print(f"✓ 已建立《選音規則查核紀錄》：共 {len(self.selection_rule_records)} 筆。")
+
+    def build_suggestion_query_args(self):
+        """空白鍵與 D 鍵查字典時，附上啟動時建立的《選音規則查核紀錄》。"""
+        args = self.build_query_args()
+        args.selection_rule_records = getattr(self, "selection_rule_records", {})
+        return args
+
     def move_to_cell(self, row, col, reset_timer=True, center_vertically=False):
         """移動到指定儲存格。center_vertically 為真時，把該列捲到視窗垂直中央。"""
         self.current_row = row
@@ -1143,7 +1174,7 @@ class NavigationController:
                 # 調用查詢函數（明確傳入目前漢字儲存格，避免初始化後讀到錯誤位置）
                 exit_code = ca_han_ji_thok_im_a250(
                     wb=self.wb,
-                    args=self.build_query_args(),
+                    args=self.build_suggestion_query_args(),
                 )
 
                 if exit_code == 0:
@@ -1203,7 +1234,7 @@ class NavigationController:
 
                 exit_code = ca_han_ji_thok_im_a251(
                     wb=self.wb,
-                    args=self.build_query_args(),
+                    args=self.build_suggestion_query_args(),
                 )
 
                 if exit_code == 0:
@@ -1746,6 +1777,7 @@ def read_han_ji_with_keyboard(wb, view_mode=False, console_hwnd=None, start_cell
 
         # 初始化控制器
         controller = NavigationController(wb, sheet, edit_mode=view_mode, console_hwnd=console_hwnd)
+        controller.load_selection_rule_records()
 
         try:
             start_row, start_col = resolve_start_cell(start_cell, controller.total_lines)

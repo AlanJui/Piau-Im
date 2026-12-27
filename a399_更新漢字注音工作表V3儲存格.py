@@ -2,8 +2,8 @@
 # a399_更新漢字注音工作表V3儲存格.py
 #
 # 功能說明：
-# 將【漢字注音】工作表之內的【漢字】匯出，製成純文字檔，
-# 並於結束前將該文字檔內容填入【漢字注音】工作表的【V3】儲存格。
+# 讀取【漢字注音】工作表之內的【漢字】，於結束前在 Console 顯示，
+# 並直接填入【漢字注音】工作表的【V3】儲存格。
 #
 # 【漢字注音】工作表之儲存格結構（每行文句佔 4 列）：
 #     第 1 列：人工標音
@@ -60,27 +60,11 @@ EXIT_CODE_UNKNOWN_ERROR = 99  # 未知錯誤
 
 
 # =========================================================================
-# Local Function
-# =========================================================================
-def dump_txt_file(file_path):
-    """
-    在螢幕 Dump 純文字檔內容。
-    """
-    print("\n【文字檔內容】：")
-    print("========================================\n")
-    try:
-        with open(file_path, 'r', encoding='utf-8') as f:
-            content = f.read()
-            print(content)
-    except FileNotFoundError:
-        print(f"無法找到檔案：{file_path}")
-
-# =========================================================================
 # 本程式主要處理作業程序
 # =========================================================================
 def process(wb):
     """
-    將 Excel 工作表中指定區域的漢字取出，儲存為一個純文字檔。
+    將 Excel 工作表中指定區域的漢字取出，填入【漢字注音】工作表的【V3】儲存格。
     """
     #--------------------------------------------------------------------------
     # 作業初始化
@@ -156,30 +140,18 @@ def process(wb):
         line += 1
         row += 4
 
-    # 將所有漢字寫入文字檔
-    output_dir_path = workbook_name(wb, 'OUTPUT_PATH').refers_to_range.value
-    output_file = f"{Path(wb.name).stem}.txt"  # 取活頁簿檔名（去掉 .xlsx）加 .txt
-    output_dir = Path(str(output_dir_path or '').strip())
-    if not output_dir.is_absolute():
-        output_dir = Path(__file__).resolve().parent / output_dir
-    output_dir.mkdir(parents=True, exist_ok=True)
-    output_file_path = os.path.join(str(output_dir), output_file)
-    with open(output_file_path, 'w', encoding='utf-8') as f:
-        f.write(han_ji_text)
-    logging_process_step(f"已成功將漢字輸出至檔案：{output_file}")
+    # 結束前，在 Console 顯示內容，並直接填入【漢字注音】工作表的【V3】儲存格
+    print("\n【漢字注音】工作表【V3】儲存格將填入的內容：")
+    print("========================================")
+    print(han_ji_text)
+    print("========================================")
 
-    # 螢幕 Dump 檔案內容
-    dump_txt_file(output_file_path)
-
-    # 結束前，將匯出的文字檔內容填入【漢字注音】工作表的【V3】儲存格
-    with open(output_file_path, 'r', encoding='utf-8') as f:
-        v3_text = f.read()
     v3_cell = sheet.range('V3')
-    if v3_text.startswith(('=', '+', '-', '@')):
-        v3_cell.api.Value = "'" + v3_text
+    if han_ji_text.startswith(('=', '+', '-', '@')):
+        v3_cell.api.Value = "'" + han_ji_text
     else:
-        v3_cell.value = v3_text
-    logging_process_step("已將文字檔內容填入【漢字注音】工作表的【V3】儲存格。")
+        v3_cell.value = han_ji_text
+    logging_process_step("已將漢字內容填入【漢字注音】工作表的【V3】儲存格。")
 
     # 作業結束前處理
     logging_process_step(f"完成【處理作業】...")

@@ -27,6 +27,7 @@ class SelectionRule:
     tai_gi_im_piau: str
     source: str
     source_row: int
+    note: str = ""
 
 
 @dataclass(frozen=True)
@@ -83,6 +84,11 @@ def parse_rules(rows, source: str) -> list[SelectionRule]:
                 tai_gi_im_piau=values["台語音標"],
                 source=source,
                 source_row=row_no,
+                note=(
+                    _text(row[headers.index("附註")])
+                    if "附註" in headers and headers.index("附註") < len(row)
+                    else ""
+                ),
             )
         )
     return rules
@@ -341,6 +347,47 @@ def apply_selection_rule(processor, cell) -> bool:
         f"【{han_ji}】： [{tai_gi_im_piau}] /【{han_ji_piau_im}】"
         f" <== 【{RULE_SHEET_NAME}】【{rule.phrase}】（{rule.source}）"
     )
+    return True
+
+
+def _normalize_reading(value) -> str:
+    text = _text(value)
+    if not text:
+        return ""
+    try:
+        initial, final, tone = split_tai_gi_im_piau(text)
+    except (TypeError, ValueError, IndexError):
+        return text.lower()
+    if tone == "6":
+        tone = "7"
+    return f"{initial}{final}{tone}"
+
+
+def report_suggested_reading(cell, han_ji: str, options: list[tuple[str, str]], records: dict) -> bool:
+    """啟動時的選音規則與本次字典查詢結果吻合時，在 Console 提報建議讀音。"""
+    rule = records.get((cell.row, cell.column))
+    if rule is None or rule.han_ji != han_ji:
+        return False
+
+    expected = _normalize_reading(rule.tai_gi_im_piau)
+    matched = [
+        (index, tai_gi_im_piau, han_ji_piau_im)
+        for index, (tai_gi_im_piau, han_ji_piau_im) in enumerate(options, start=1)
+        if tai_gi_im_piau and _normalize_reading(tai_gi_im_piau) == expected
+    ]
+    if not matched:
+        return False
+
+    _, tai_gi_im_piau, han_ji_piau_im = matched[0]
+    address = f"{xw.utils.col_name(cell.column)}{cell.row}"
+    choices = "、".join(str(index) for index, _, _ in matched)
+    display = f"[{tai_gi_im_piau}]"
+    if han_ji_piau_im:
+        display += f" /【{han_ji_piau_im}】"
+    print(f"\n💡 【建議用讀音】：{address}【{han_ji}】→ {display}（選擇編號：{choices}）")
+    print(f"   依據：《{RULE_SHEET_NAME}》【{rule.phrase}】（{rule.source} 第 {rule.source_row} 列）")
+    if rule.note:
+        print(f"   附註：{rule.note}")
     return True
 
 

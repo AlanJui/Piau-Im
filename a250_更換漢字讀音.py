@@ -49,6 +49,7 @@ from mod_logging import (
 # 載入自訂模組/函式
 from mod_標音 import is_han_ji
 from mod_程式 import ExcelCell, Program
+from mod_選音規則 import report_suggested_reading
 
 # =========================================================================
 # 設定日誌
@@ -101,6 +102,28 @@ class CellProcessor(ExcelCell):
             new_piau_im_ji_khoo_sheet=new_piau_im_ji_khoo_sheet,
             new_khuat_ji_piau_sheet=new_khuat_ji_piau_sheet,
         )
+
+    def _han_ji_ca_piau_im_kap_cu_tik(self, cell):
+        """列出字典讀音後、等待使用者選擇前，提報 a300 啟動時記錄的建議讀音。"""
+        records = getattr(self.program.args, "selection_rule_records", None)
+        if not records:
+            return super()._han_ji_ca_piau_im_kap_cu_tik(cell)
+
+        original_display = self.display_all_piau_im_for_a_han_ji
+
+        def display_with_suggestion(han_ji, result):
+            options = original_display(han_ji, result)
+            try:
+                report_suggested_reading(cell, han_ji, options, records)
+            except Exception as e:
+                logging_warning(f"⚠️ 無法提報【建議用讀音】：{e}")
+            return options
+
+        self.display_all_piau_im_for_a_han_ji = display_with_suggestion
+        try:
+            return super()._han_ji_ca_piau_im_kap_cu_tik(cell)
+        finally:
+            del self.display_all_piau_im_for_a_han_ji
 
     def _process_sheet(self):
         try:
