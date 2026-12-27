@@ -1817,7 +1817,9 @@ def read_han_ji_with_keyboard(wb, view_mode=False, console_hwnd=None, start_cell
         print("  R 鍵            : 切換【畫紅框線標示】")
         print("  = 鍵            : 填入人工標音標記")
         print("  Del 鍵          : 去除手動輸入的音節，並刪除【人工標音字庫】紀錄")
-        print("  ESC             : 結束程式")
+        for help_line in getattr(controller, "EXTRA_HELP", ()):
+            print(help_line)
+        print(getattr(controller, "EXIT_HELP", "  ESC             : 結束程式"))
         print("=" * 70)
         print(f"總行數：{controller.total_lines}")
         print(f"每行字數：{END_COL - START_COL + 1}")
@@ -1853,6 +1855,10 @@ def read_han_ji_with_keyboard(wb, view_mode=False, console_hwnd=None, start_cell
                     controller.process_pending_action()
                     # 檢查是否需要自動跳過換行符號
                     controller.check_and_skip_newline()
+                except KeyboardInterrupt:
+                    if not hasattr(controller, "request_exit"):
+                        raise
+                    controller.request_exit()
                 except Exception as e:
                     logging.error(f"導航迴圈錯誤：{e}")
                     print(f"⚠️  操作發生錯誤：{e}")
