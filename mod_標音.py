@@ -658,6 +658,9 @@ class PiauIm:
                 "十五音舒促聲": row[8],
                 "十五音序": int(row[9]),
             }
+        # 修正舊資料庫中 at → ap 的錯誤對照，保留入聲韻尾 t
+        if "at" in un_bu_dict:
+            un_bu_dict["at"]["台羅拼音"] = "at"
         return un_bu_dict
 
     def init_piau_im_dict(self, han_ji_khoo):

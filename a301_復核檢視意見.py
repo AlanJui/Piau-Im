@@ -12,6 +12,7 @@ a301_復核檢視意見.py
 使用範例：
   python a301_復核檢視意見.py
   python a301_復核檢視意見.py --start E5
+  python a301_復核檢視意見.py --pian-tiau
 """
 
 import argparse
@@ -30,7 +31,9 @@ import xlwings as xw
 import a300_漢字注音工作表校對 as a300
 
 SHEET_NAME = "漢字注音【AI檢視】"
+PIAN_TIAU_SHEET_NAME = "漢字注音【AI標變調】"
 CATEGORIES = ("本調明確錯誤", "本調待確認")
+PIAN_TIAU_CATEGORIES = CATEGORIES + ("選音待確認", "拼寫待確認", "節奏待確認", "變調明確錯誤", "變調待確認", "體例彈性／待確認")
 
 _VALUE = r"[「『`【\[]?\s*([^\s，,。；;、」』`】\]）)]+)"
 _CHANGE = re.compile(r"(?<![A-Za-z0-9])\$?([A-Za-z]{1,3})\$?(\d+)\s*(?:改為|改成|修改為|修正為|更改為)\s*" + _VALUE)
@@ -153,6 +156,70 @@ def parse_comment(text: str, row: int, col: int, current: str = "", current_lowe
     )
 
 
+def _sandhi_lower(converter, reading: str, sandhi: bool) -> str:
+    """將台語音標轉為變調工作表使用的上標調號格式。"""
+    match = re.fullmatch(r"(.+?)([0-9])", reading.strip())
+    if not match:
+        raise ValueError(f"無法辨識變調讀音：{reading}")
+    base, tone = match.groups()
+    converted = unicodedata.normalize("NFD", converter(reading))
+    letters = "".join(ch for ch in converted if ch not in "\u0300\u0301\u0302\u0304\u030d\u030f")
+    letters = unicodedata.normalize("NFC", letters)
+    superscript = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
+    result = letters + tone.translate(superscript)
+    if sandhi:
+        changes = {"1": "7", "2": "1", "3": "2", "5": "7", "7": "3"}
+        if base.endswith(("p", "t", "k")):
+            changes.update({"4": "8", "8": "4"})
+        elif base.endswith("h"):
+            changes.update({"4": "2", "8": "3"})
+        if tone in changes:
+            result += "⁻" + changes[tone].translate(superscript)
+    return result
+
+
+def parse_pian_tiau_comment(text: str, row: int, col: int, current: str = "", current_lower: str = "") -> ReviewDecision | None:
+    """解析《漢字注音【AI標變調】》的選音、拼寫及節奏建議。"""
+    if any(f"【{name}】" in text for name in CATEGORIES):
+        return parse_comment(text, row, col, current, current_lower)
+    category = next((name for name in PIAN_TIAU_CATEGORIES if f"【{name}】" in text), "")
+    if not category:
+        return None
+
+    upper = _address(row - 1, col)
+    lower = _address(row + 1, col)
+    normalized = re.sub(r"修正為|修改為", "改為", text)
+
+    if category == "節奏待確認":
+        rhythm = re.search(r"此時「([^」]+)」標為\s*" + _VALUE, text)
+        if not rhythm:
+            return None
+        original = re.search(r"目前「[^」]+」[^。]*?標為\s*" + _VALUE, text)
+        return ReviewDecision(
+            category=category,
+            original=current,
+            original_lower=original.group(1) if original else current_lower,
+            suggested=current,
+            suggested_lower=rhythm.group(2),
+            change_upper=False,
+            change_lower=True,
+        )
+
+    decision = parse_comment(normalized.replace(f"【{category}】", "【本調待確認】", 1), row, col, current, current_lower)
+    if decision is None:
+        return None
+    decision.category = category
+    lower_match = re.search(r"下方標音(?:應為|改為|建議為)\s*" + _VALUE, text)
+    if lower_match and decision.change_upper:
+        decision.suggested_lower = lower_match.group(1)
+    original_lower = re.search(r"本表(?:標為|保留原拼寫並標為)\s*" + _VALUE, text)
+    if original_lower:
+        decision.original_lower = original_lower.group(1)
+    elif not decision.original_lower and not decision.change_upper:
+        decision.original_lower = current_lower
+    return decision
+
+
 class _ExitProgram(BaseException):
     """Ctrl+C 結束 a301；避免被繼承功能當成取消單次輸入。"""
 
@@ -187,9 +254,206 @@ def _display_width(text: str) -> int:
     )
 
 
+def _read_windows_console_line(prompt: str = "") -> str | None:
+    """使用 Windows 原生整行輸入，讓倉頡等中文輸入法可連續輸入；無法使用時傳回 None。"""
+    import ctypes
+    import msvcrt
+    import threading
+    from ctypes import wintypes as w
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+
+    class _KeyEvent(ctypes.Structure):
+        _fields_ = [
+            ("bKeyDown", w.BOOL),
+            ("wRepeatCount", w.WORD),
+            ("wVirtualKeyCode", w.WORD),
+            ("wVirtualScanCode", w.WORD),
+            ("UnicodeChar", w.WORD),
+            ("dwControlKeyState", w.DWORD),
+        ]
+
+    class _Event(ctypes.Union):
+        _fields_ = [("KeyEvent", _KeyEvent), ("padding", ctypes.c_byte * 16)]
+
+    class _InputRecord(ctypes.Structure):
+        _fields_ = [("EventType", w.WORD), ("Event", _Event)]
+
+    class _ReadControl(ctypes.Structure):
+        _fields_ = [
+            ("nLength", w.ULONG),
+            ("nInitialChars", w.ULONG),
+            ("dwCtrlWakeupMask", w.ULONG),
+            ("dwControlKeyState", w.ULONG),
+        ]
+
+    kernel32.GetConsoleMode.argtypes = [w.HANDLE, ctypes.POINTER(w.DWORD)]
+    kernel32.GetConsoleMode.restype = w.BOOL
+    kernel32.SetConsoleMode.argtypes = [w.HANDLE, w.DWORD]
+    kernel32.SetConsoleMode.restype = w.BOOL
+    kernel32.ReadConsoleW.argtypes = [w.HANDLE, w.LPVOID, w.DWORD, ctypes.POINTER(w.DWORD), ctypes.POINTER(_ReadControl)]
+    kernel32.ReadConsoleW.restype = w.BOOL
+    kernel32.WriteConsoleInputW.argtypes = [w.HANDLE, ctypes.POINTER(_InputRecord), w.DWORD, ctypes.POINTER(w.DWORD)]
+    kernel32.WriteConsoleInputW.restype = w.BOOL
+    kernel32.GetConsoleWindow.restype = w.HWND
+    user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+    user32.GetAsyncKeyState.restype = ctypes.c_short
+    user32.GetForegroundWindow.restype = w.HWND
+    user32.GetAncestor.argtypes = [w.HWND, w.UINT]
+    user32.GetAncestor.restype = w.HWND
+
+    try:
+        handle = msvcrt.get_osfhandle(sys.stdin.fileno())
+    except (AttributeError, OSError, ValueError):
+        return None
+    old_mode = w.DWORD()
+    if not kernel32.GetConsoleMode(handle, ctypes.byref(old_mode)):
+        return None
+
+    # 整段輸入期間維持原生編輯模式，不在每個字元之間切換主控台模式。
+    mode = (old_mode.value | 0x0001 | 0x0002 | 0x0004 | 0x0020) & ~0x0200
+    if not kernel32.SetConsoleMode(handle, mode):
+        return None
+
+    cancel_code = 0x1E
+    parts: list[str] = []
+    errors: list[BaseException] = []
+
+    def read():
+        try:
+            while True:
+                size = 4096
+                buffer = (ctypes.c_uint16 * size)()
+                count = w.DWORD()
+                control = _ReadControl(ctypes.sizeof(_ReadControl), 0, (1 << cancel_code) | (1 << 3), 0)
+                ctypes.set_last_error(0)
+                ok = kernel32.ReadConsoleW(handle, buffer, size, ctypes.byref(count), ctypes.byref(control))
+                if not ok:
+                    raise ctypes.WinError(ctypes.get_last_error())
+                if count.value == 0:
+                    raise KeyboardInterrupt
+                text = bytes(buffer)[: count.value * 2].decode("utf-16-le", errors="surrogatepass")
+                parts.append(text)
+                if text.endswith(("\r", "\n", chr(cancel_code), "\x03")):
+                    return
+        except BaseException as e:
+            errors.append(e)
+
+    def wake(code: int = cancel_code):
+        record = _InputRecord()
+        record.EventType = 1  # KEY_EVENT
+        record.Event.KeyEvent.bKeyDown = True
+        record.Event.KeyEvent.wRepeatCount = 1
+        record.Event.KeyEvent.UnicodeChar = code
+        written = w.DWORD()
+        kernel32.WriteConsoleInputW(handle, ctypes.byref(record), 1, ctypes.byref(written))
+
+    def console_focused() -> bool:
+        foreground = user32.GetForegroundWindow()
+        if not foreground:
+            return False
+        windows = {kernel32.GetConsoleWindow()}
+        controller = _active_controller
+        if controller is not None:
+            windows.add(controller.console_hwnd)
+        windows.discard(None)
+        windows.discard(0)
+        root = user32.GetAncestor(foreground, 2)  # GA_ROOT
+        if foreground in windows or root in windows:
+            return True
+        # 終端機視窗可能在啟動後改變；Excel 不應觸發文字輸入的取消。
+        try:
+            from mod_window_focus import _is_console_window
+
+            return bool(_is_console_window(foreground))
+        except Exception:
+            return False
+
+    cancelled = threading.Event()
+    listener = None
+    thread = threading.Thread(target=read, daemon=True)
+    started = False
+
+    def cancel():
+        if thread.is_alive() and not cancelled.is_set():
+            cancelled.set()
+            wake()
+
+    try:
+        print(prompt, end="", flush=True)
+        thread.start()
+        started = True
+
+        if a300.HAS_PYNPUT:
+            from pynput import keyboard as native_keyboard
+
+            def on_press(key):
+                if key == native_keyboard.Key.esc and console_focused():
+                    cancel()
+
+            try:
+                listener = native_keyboard.Listener(on_press=on_press, suppress=False)
+                listener.start()
+            except Exception as e:
+                logging.debug(f"無法啟動 Esc 監聽：{e}")
+                listener = None
+
+        escape_down = bool(user32.GetAsyncKeyState(0x1B) & 0x8000)
+        while thread.is_alive():
+            thread.join(0.02)
+            if listener is None or not listener.is_alive():
+                down = bool(user32.GetAsyncKeyState(0x1B) & 0x8000)
+                if down and not escape_down and console_focused():
+                    cancel()
+                escape_down = down
+    except KeyboardInterrupt:
+        if started and thread.is_alive():
+            wake(3)
+            thread.join(1)
+        print()
+        raise
+    finally:
+        if listener is not None:
+            listener.stop()
+        kernel32.SetConsoleMode(handle, old_mode.value)
+
+    result = "".join(parts)
+    if cancelled.is_set() and chr(cancel_code) in result:
+        print("Esc")
+        return ""
+    if errors:
+        error = errors[0]
+        if isinstance(error, KeyboardInterrupt):
+            print()
+        raise error
+    if "\x03" in result:
+        print()
+        raise KeyboardInterrupt
+    if chr(cancel_code) in result:
+        print("Esc")
+        return ""
+
+    result = result.rstrip("\r\n")
+    if "\x16" in result:
+        result = result.replace("\x16", _clipboard_text())
+    cleaned = []
+    for ch in result:
+        if ch in ("\r", "\n", "\t"):
+            cleaned.append(" ")
+        elif ch.isprintable() or "\ud800" <= ch <= "\udfff":
+            cleaned.append(ch)
+    return "".join(cleaned).encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+
+
 def _read_console_line(prompt: str = "") -> str:
     """讀取文字；Esc 立即取消，Ctrl+C 結束程式。"""
     import msvcrt
+
+    if sys.platform == "win32":
+        native_result = _read_windows_console_line(prompt)
+        if native_result is not None:
+            return native_result
 
     print(prompt, end="", flush=True)
     chars: list[str] = []
@@ -261,6 +525,7 @@ class ReviewController(a300.NavigationController):
         "  N 鍵            : 瀏覽【作用儲存格】的【註解】並決定讀音",
         "  Ctrl+N          : 回覆【作用儲存格】的【註解】（備忘註記）",
         "  Ctrl+D          : 刪除【作用儲存格】的【註解】（標示為已處理）",
+        "  Ctrl+A          : 輸入 Excel 儲存格位址（如 K45），切換【作用儲存格】",
         "  Tab             : 跳到下一個有【註解】的漢字儲存格並顯示註解",
         "  Shift+Tab       : 跳到上一個有【註解】的漢字儲存格並顯示註解",
         "  Esc             : 取消目前功能或待執行工作，返回導航",
@@ -307,6 +572,8 @@ class ReviewController(a300.NavigationController):
             self._held_review_keys.discard("n")
         if getattr(key, "vk", None) == 0x44 or _text(getattr(key, "char", None)).lower() == "d":
             self._held_review_keys.discard("d")
+        if getattr(key, "vk", None) == 0x41 or _text(getattr(key, "char", None)).lower() == "a":
+            self._held_review_keys.discard("a")
 
     def request_exit(self):
         if self.running:
@@ -352,6 +619,12 @@ class ReviewController(a300.NavigationController):
         if char == "\x03" or (ctrl and (vk == 0x43 or (isinstance(char, str) and char.lower() == "c"))):
             self.request_exit()
             return False
+
+        if char == "\x01" or (ctrl and (vk == 0x41 or (isinstance(char, str) and char.lower() == "a"))):
+            if "a" not in self._held_review_keys:
+                self._held_review_keys.add("a")
+                self.pending_action = "jump_to_cell"
+            return
 
         if char == "\x04" or (ctrl and (vk == 0x44 or (isinstance(char, str) and char.lower() == "d"))):
             if "d" not in self._held_review_keys:
@@ -678,8 +951,11 @@ class ReviewController(a300.NavigationController):
         self._show_comment(data)
 
         try:
-            decision = parse_comment(data.text, row, col, _text(upper.value), _text(lower.value))
+            parser = parse_pian_tiau_comment if self.sheet.name == PIAN_TIAU_SHEET_NAME else parse_comment
+            decision = parser(data.text, row, col, _text(upper.value), _text(lower.value))
             character = _CHARACTER.search(data.text)
+            if decision and decision.category == "節奏待確認":
+                character = re.search(r"此時「([^」]+)」標為", data.text)
             if decision and character and not _same(character.group(1), han_ji):
                 raise ValueError(f"註解所指漢字為【{character.group(1)}】，目前儲存格為【{_text(han_ji)}】。")
         except ValueError as e:
@@ -699,6 +975,11 @@ class ReviewController(a300.NavigationController):
 
             suggested_display = decision.suggested if decision.change_upper else f"{_address(row + 1, col)} = {decision.suggested_lower}"
             original_display = decision.original if decision.change_upper else f"{_address(row + 1, col)} = {decision.original_lower or _text(lower.value)}"
+            if self.sheet.name == PIAN_TIAU_SHEET_NAME and decision.change_upper:
+                if decision.suggested_lower:
+                    suggested_display += f" / {decision.suggested_lower}"
+                if decision.original_lower:
+                    original_display += f" / {decision.original_lower}"
 
             print(f"目前儲存格讀音：{_text(upper.value)} / {_text(lower.value)}")
             print(f"請決擇【{decision.category}】：")
@@ -736,7 +1017,10 @@ class ReviewController(a300.NavigationController):
             if choice == "1":
                 if decision.change_upper:
                     after[1] = decision.suggested
-                    after[2] = decision.suggested_lower or self._convert(decision.suggested)
+                    if not decision.suggested_lower and self.sheet.name == PIAN_TIAU_SHEET_NAME:
+                        after[2] = _sandhi_lower(self._convert, decision.suggested, "⁻" in _text(before[2]))
+                    else:
+                        after[2] = decision.suggested_lower or self._convert(decision.suggested)
                     if _text(before[0]):
                         after[0] = decision.suggested
                 else:
@@ -749,7 +1033,10 @@ class ReviewController(a300.NavigationController):
                     if decision.original_lower:
                         after[2] = decision.original_lower
                     elif not _same(before[1], decision.original):
-                        after[2] = self._convert(decision.original)
+                        if self.sheet.name == PIAN_TIAU_SHEET_NAME:
+                            after[2] = _sandhi_lower(self._convert, decision.original, "⁻" in _text(before[2]))
+                        else:
+                            after[2] = self._convert(decision.original)
                     if key in self._manual_snapshots and _text(before[0]) and _same(before[0], decision.suggested):
                         after[0] = self._manual_snapshots[key]
                     elif _text(before[0]) and not _same(before[1], decision.original) and _same(before[0], decision.suggested):
@@ -820,8 +1107,13 @@ class ReviewController(a300.NavigationController):
         if isinstance(color, tuple) and len(color) >= 3:
             rgb = tuple(int(round(value)) for value in color[:3])
             if rgb in ((255, 107, 107), (255, 235, 156)):
-                cell.color = None
-                print(f"✓ 已清除 {self.current_cell_address()} 的檢視底色。")
+                lower_text = _text(self.sheet.range((self.current_row + 1, self.current_col)).value)
+                if self.sheet.name == PIAN_TIAU_SHEET_NAME and "⁻" in lower_text:
+                    cell.color = a300.BIAN_TIAU_FILL_COLOR
+                    print(f"✓ 已清除 {self.current_cell_address()} 的檢視底色，恢復變調灰底。")
+                else:
+                    cell.color = None
+                    print(f"✓ 已清除 {self.current_cell_address()} 的檢視底色。")
 
     def reply_comment(self):
         data = self._find_comment()
@@ -915,8 +1207,11 @@ class _ReviewOutput:
 
 
 @contextmanager
-def _review_environment():
-    global _active_controller, _original_input
+def _review_environment(sheet_name: str | None = None):
+    global _active_controller, _original_input, SHEET_NAME
+    previous_review_sheet = SHEET_NAME
+    if sheet_name:
+        SHEET_NAME = sheet_name
     previous_stdout = sys.stdout
     sys.stdout = _ReviewOutput(previous_stdout)
     previous_input = builtins.input
@@ -935,6 +1230,7 @@ def _review_environment():
     try:
         yield
     finally:
+        SHEET_NAME = previous_review_sheet
         sys.stdout = previous_stdout
         builtins.input = previous_input
         _original_input = builtins.input
@@ -957,13 +1253,13 @@ def read_review_sheet_with_input(wb, start_cell=None) -> int:
     controller.load_selection_rule_records()
     row, col = a300.resolve_start_cell(start_cell, controller.total_lines)
     controller.move_to_cell(row, col, reset_timer=False)
-    print("輸入模式：← / → / ↑ / ↓、pgup / pgdn、a、空白（輸入 space）、d、j、e、c、r、=、del、n、ctrl+n、ctrl+d、tab、shift+tab、esc（取消）、ctrl+c（結束程式）")
+    print("輸入模式：← / → / ↑ / ↓、pgup / pgdn、a、空白（輸入 space）、d、j、e、c、r、=、del、n、ctrl+n、ctrl+d、ctrl+a、tab、shift+tab、esc（取消）、ctrl+c（結束程式）")
     actions = {
         "←": "left", "<-": "left", "left": "left", "l": "left",
         "→": "right", "->": "right", "right": "right",
         "↑": "up", "up": "up", "↓": "down", "down": "down",
         "pgup": "page_up", "pgdn": "page_down",
-        "a": "jump_to_cell", "space": "query_and_replace_thok_im",
+        "a": "jump_to_cell", "ctrl+a": "jump_to_cell", "space": "query_and_replace_thok_im",
         "d": "query_san_hap_it_and_replace", "j": "query_and_assign_thok_im",
         "e": "manual_input", "c": "toggle_bian_tiau", "r": "toggle_red_box",
         "=": "fill_manual_mark", "del": "clear_manual_annotation",
@@ -991,7 +1287,9 @@ def read_review_sheet_with_input(wb, start_cell=None) -> int:
 
 
 def main(args) -> int:
-    with _review_environment():
+    sheet_name = PIAN_TIAU_SHEET_NAME if getattr(args, "pian_tiau", False) else SHEET_NAME
+    with _review_environment(sheet_name):
+        print(f"復核工作表：《{sheet_name}》")
         if a300.HAS_PYNPUT:
             return a300.main(args)
         try:
@@ -1014,9 +1312,11 @@ if __name__ == "__main__":
 python a301_復核檢視意見.py
 python a301_復核檢視意見.py --start E5
 python a301_復核檢視意見.py --start E5 --view
+python a301_復核檢視意見.py --pian-tiau
         """,
     )
     parser.add_argument("--view", action="store_true", help="啟用瀏覽模式（隱藏人工標音文字顏色）")
+    parser.add_argument("--pian-tiau", action="store_true", help="復核《漢字注音【AI標變調】》工作表（預設為《漢字注音【AI檢視】》）")
     parser.add_argument("--start", metavar="CELL", default=None, type=a300.argparse_start_cell, help="復核起始儲存格（例如 E5）。未指定時自 D5 開始。")
     exit_code = main(parser.parse_args())
     if exit_code != a300.EXIT_CODE_SUCCESS:
