@@ -520,6 +520,90 @@ class _KeyboardProxy:
         return self._original.Listener(*args, **kwargs)
 
 
+_pending_review_keys: list[tuple[str, bool]] = []
+
+
+def _console_review_reader():
+    """讀取 Console 按鍵，並保留按下 Tab 當下的 Shift 狀態。"""
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes as w
+
+    class KeyEvent(ctypes.Structure):
+        _fields_ = [
+            ("bKeyDown", w.BOOL),
+            ("wRepeatCount", w.WORD),
+            ("wVirtualKeyCode", w.WORD),
+            ("wVirtualScanCode", w.WORD),
+            ("UnicodeChar", w.WORD),
+            ("dwControlKeyState", w.DWORD),
+        ]
+
+    class Event(ctypes.Union):
+        _fields_ = [("KeyEvent", KeyEvent), ("padding", ctypes.c_byte * 16)]
+
+    class InputRecord(ctypes.Structure):
+        _fields_ = [("EventType", w.WORD), ("Event", Event)]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32.GetConsoleMode.argtypes = [w.HANDLE, ctypes.POINTER(w.DWORD)]
+    kernel32.GetConsoleMode.restype = w.BOOL
+    kernel32.GetNumberOfConsoleInputEvents.argtypes = [w.HANDLE, ctypes.POINTER(w.DWORD)]
+    kernel32.GetNumberOfConsoleInputEvents.restype = w.BOOL
+    kernel32.ReadConsoleInputW.argtypes = [w.HANDLE, ctypes.POINTER(InputRecord), w.DWORD, ctypes.POINTER(w.DWORD)]
+    kernel32.ReadConsoleInputW.restype = w.BOOL
+    user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+    user32.GetAsyncKeyState.restype = ctypes.c_short
+
+    try:
+        handle = msvcrt.get_osfhandle(sys.stdin.fileno())
+    except (AttributeError, OSError, ValueError):
+        return None
+    mode = w.DWORD()
+    if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+        return None
+
+    shift_down = False
+    pending = _pending_review_keys
+
+    def read_key() -> tuple[str, bool]:
+        nonlocal shift_down
+        if pending:
+            return pending.pop(0)
+        while True:
+            count = w.DWORD()
+            if not kernel32.GetNumberOfConsoleInputEvents(handle, ctypes.byref(count)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            if not count.value:
+                time.sleep(0.03)
+                continue
+            record = InputRecord()
+            read = w.DWORD()
+            if not kernel32.ReadConsoleInputW(handle, ctypes.byref(record), 1, ctypes.byref(read)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            if not read.value or record.EventType != 1:
+                continue
+            key = record.Event.KeyEvent
+            if key.wVirtualKeyCode in (0x10, 0xA0, 0xA1):
+                shift_down = bool(key.bKeyDown)
+                continue
+            if not key.bKeyDown:
+                continue
+            if key.wVirtualKeyCode == 0x09 or key.UnicodeChar == ord("\t"):
+                shift = bool(key.dwControlKeyState & 0x0010) or shift_down
+                if not shift:
+                    shift = bool(user32.GetAsyncKeyState(0x10) & 0x8000)
+                pending.extend([("\t", shift)] * max(0, int(key.wRepeatCount) - 1))
+                return "\t", shift
+            if key.UnicodeChar:
+                value = (chr(key.UnicodeChar), False)
+                pending.extend([value] * max(0, int(key.wRepeatCount) - 1))
+                return value
+
+    return read_key
+
+
 class ReviewController(a300.NavigationController):
     EXTRA_HELP = (
         "  N 鍵            : 瀏覽【作用儲存格】的【註解】並決定讀音",
@@ -837,19 +921,24 @@ class ReviewController(a300.NavigationController):
 
         import msvcrt
 
+        read_key = _console_review_reader()
         print(prompt, end="", flush=True)
         chars = []
         while True:
-            if not msvcrt.kbhit():
-                time.sleep(0.03)
-                continue
-            ch = msvcrt.getwch()
-            if ch in ("\x00", "\xe0"):
-                extended = msvcrt.getwch()
-                if extended == "\x0f":  # Shift+Tab
-                    print("Shift+Tab")
-                    return "shift+tab"
-                continue
+            shift = False
+            if read_key is not None:
+                ch, shift = read_key()
+            else:
+                if not msvcrt.kbhit():
+                    time.sleep(0.03)
+                    continue
+                ch = msvcrt.getwch()
+                if ch in ("\x00", "\xe0"):
+                    extended = msvcrt.getwch()
+                    if extended == "\x0f":  # Shift+Tab
+                        print("Shift+Tab")
+                        return "shift+tab"
+                    continue
             if ch.lower() == "r" or ch == "\x0e":
                 print("R")
                 return "r"
@@ -860,6 +949,9 @@ class ReviewController(a300.NavigationController):
                 print("Ctrl+D")
                 return "d"
             if ch == "\t":
+                if shift:
+                    print("Shift+Tab")
+                    return "shift+tab"
                 print("Tab")
                 return "tab"
             if ch == "\x1b":
@@ -935,6 +1027,7 @@ class ReviewController(a300.NavigationController):
                 if not self.jump_to_comment(forward=forward):
                     break
             self._next_review_direction = None
+            _pending_review_keys.clear()
 
     def _review_current_comment(self):
         data = self._find_comment()
