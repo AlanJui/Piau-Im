@@ -1,0 +1,238 @@
+name: 漢字標音工具
+description: ""
+note: |-
+  - 輸出檔案名稱範例（【河洛[文讀|白話]注音-[標音法]】《[文章名]》）：
+     - 【河洛文讀注音-方音符號】《蘭亭集序》
+     - 【河洛文讀注音-閩拼調符】《虞美人。聽雨》
+     - 【河洛白話注音-台羅拼音】《讓縣自明本志令》
+  - AI技能：漢字標變調：sandhi-style-guide.md
+inputs:
+  - name: 詩詞文檔
+    type: "1"
+outputs:
+  - name: 漢字標音活頁簿
+    type: "2"
+  - name: 漢字標音網頁
+    type: "4"
+  - name: 漢字標音（標變調）網頁
+    type: "4"
+controls:
+  - name: 辭彙定義
+    type: "3"
+  - name: 漢字標音轉換指引
+    type: "3"
+  - name: 音節標聲調指引
+    type: "3"
+  - name: 選音規則
+    type: "2"
+  - name: AI技能：漢字標變調
+    type: "6"
+mechanisms:
+  - name: AI繪圖
+    type: "5"
+  - name: AI本調檢視
+    type: "6"
+  - name: AI標變調
+    type: "6"
+  - name: AI檢視標變調
+    type: "6"
+  - name: App:閩音三合一字典
+    type: "7"
+types:
+  - id: 1
+    name: .txt
+  - id: 2
+    name: .xlsx
+  - id: 3
+    name: .md
+  - id: 4
+    name: .html
+  - id: 5
+    name: 網頁圖檔
+  - id: 6
+    name: AI SKILL
+  - id: 7
+    name: API
+process:
+  - id: A1
+    name: a100 作業中活檔填入漢字
+    description: a100.py
+    note: 已依《詩詞文檔》填入《漢字注音》工作表之【漢字儲存格】。
+    inputs:
+      - I1
+    outputs:
+      - name: 《漢字注音》工作表已填【漢字】
+        type: "2"
+    controls:
+      - C1
+    mechanisms: []
+    process: []
+  - id: A2
+    name: a200 查找及填入漢字標音
+    description: ""
+    note: 此時《漢字注音》工作表，每個【漢字注音格】皆已填滿【漢字儲存格】、【台語音標儲存格】、【漢字標音儲存格】。
+    inputs:
+      - A1.O1
+    outputs:
+      - name: 《漢字注音》工作表已完整
+        type: ""
+    controls:
+      - C2
+      - C3
+      - C4
+    mechanisms: []
+    process: []
+  - id: A3
+    name: a300 漢字注音工作表校對
+    description: ""
+    note: ""
+    inputs:
+      - A2.O1
+    outputs:
+      - name: 《漢字注音》工作表已校對
+        type: "2"
+      - O1
+      - name: 《漢字注音》工作表人工標變調
+        type: "2"
+    controls:
+      - C4
+      - C5
+    mechanisms:
+      - M5
+    process: []
+  - id: A4
+    name: c510 漢字注音標變調
+    description: ""
+    note: ""
+    inputs:
+      - A3.O3
+    outputs:
+      - name: 《漢字注音【標變調】》工作表
+        type: "2"
+    controls:
+      - C4
+    mechanisms: []
+    process: []
+  - id: A5
+    name: "AI SKILL: 漢字標變調 (han-ji-piau-pian-tiau)"
+    description: ""
+    note: ""
+    inputs:
+      - A2.O1
+      - A3.O1
+      - A3.O3
+      - A4.O1
+    outputs:
+      - name: 《漢字注音【AI標變調】》
+        type: "2"
+      - name: 《漢字注音》工作表附【檢視意見】
+        type: "2"
+      - name: 《漢字注音【標變調】》工作表附【檢視意見】
+        type: "2"
+    controls:
+      - C1
+      - C2
+      - C3
+      - C4
+      - C5
+    mechanisms:
+      - M2
+      - M3
+      - M4
+    process:
+      - id: A51
+        name: AI檢視【本調】標注之正確性
+        description: ""
+        note: 有時【已完整】之《漢字注音》工作表，可直接當成【已校對】狀態。
+        inputs:
+          - I2
+        outputs:
+          - O2
+        controls:
+          - C1
+          - C2
+          - C3
+          - C4
+          - C5
+        mechanisms:
+          - M1
+        process: []
+      - id: A52
+        name: AI代行標注【變調】
+        description: ""
+        note: ""
+        inputs:
+          - I2
+          - I1
+        outputs:
+          - O1
+        controls: []
+        mechanisms:
+          - M2
+        process: []
+      - id: A53
+        name: AI檢視【變調】標注之正確性
+        description: ""
+        note: ""
+        inputs:
+          - I4
+          - I3
+        outputs:
+          - O3
+        controls: []
+        mechanisms:
+          - M3
+        process: []
+  - id: A6
+    name: a301 復核檢視意見
+    description: ""
+    note: ""
+    inputs:
+      - A5.O1
+      - A5.O2
+      - A5.O3
+    outputs:
+      - name: 《漢字注音【標變調】》已檢視
+        type: ""
+    controls: []
+    mechanisms:
+      - M5
+    process: []
+  - id: A7
+    name: a400 製作標音網頁
+    description: ""
+    note: ""
+    inputs:
+      - A3.O1
+      - A6.O1
+    outputs:
+      - O2
+      - O3
+    controls: []
+    mechanisms:
+      - M1
+    process:
+      - id: A71
+        name: 製作標音網頁
+        description: ""
+        note: ""
+        inputs:
+          - I1
+        outputs:
+          - O1
+        controls: []
+        mechanisms:
+          - M1
+        process: []
+      - id: A72
+        name: a520 製作標變調網頁
+        description: ""
+        note: ""
+        inputs:
+          - I2
+        outputs:
+          - O2
+        controls: []
+        mechanisms:
+          - M1
+        process: []
